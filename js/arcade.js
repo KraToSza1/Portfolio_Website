@@ -1248,26 +1248,37 @@
       self.press(k);
     };
     this._up = function (e) { self.keys[e.key.toLowerCase()] = false; };
-    // Mouse aim: hold the left button and move to turn (drag-look), or click to
-    // lock the pointer for full mouse-look. Holding also fires (auto weapons too).
+    // Mouse aim (desktop): click captures the pointer for free-look (Esc releases).
+    // Drag-look still works if pointer lock is denied. Holding fires (auto weapons too).
     this.mdown = false;
+    this._captureMouse = function () {
+      if (!canvas.requestPointerLock || document.pointerLockElement === canvas) return;
+      try { canvas.requestPointerLock(); } catch (err) {}
+    };
     this._md = function (e) {
       audio(); // unlock the audio context on the first user gesture
-      if (self.mode !== "play") { self.press(" "); return; }
+      if (self.mode !== "play") {
+        self.press(" ");
+        self._captureMouse();
+        return;
+      }
       self.mdown = true;
-      if (e && e.shiftKey && canvas.requestPointerLock) { try { canvas.requestPointerLock(); } catch (err) {} }
+      self._captureMouse();
       self.tryFire();
     };
     this._mu = function () { self.mdown = false; };
     this._mm = function (e) {
       if (self.mode !== "play") return;
       const dx = e.movementX || 0;
+      if (!dx) return;
       if (document.pointerLockElement === canvas) self.rotate(dx * 0.0032);
-      else if (self.mdown) self.rotate(dx * 0.0052); // drag-look
+      else if (self.mdown) self.rotate(dx * 0.0052); // drag-look fallback
     };
+    this._ctxMenu = function (e) { e.preventDefault(); };
     addEventListener("keydown", this._down);
     addEventListener("keyup", this._up);
     canvas.addEventListener("mousedown", this._md);
+    canvas.addEventListener("contextmenu", this._ctxMenu);
     addEventListener("mouseup", this._mu);
     addEventListener("mousemove", this._mm);
     this.bindTouchControls();
@@ -3461,7 +3472,7 @@
     g.fillStyle = dColors[diff]; g.font = "bold 11px monospace";
     g.fillText("▶ " + DIFF_NAMES[diff] + " ◀", BW / 2, 150);
     g.font = "bold 8px monospace"; g.fillStyle = "#8d99b8";
-    g.fillText("WASD MOVE · MOUSE/ARROWS AIM · FIRE CLICK/SPACE · F MINE · 1-6 WEAPONS", BW / 2, 160);
+    g.fillText("WASD MOVE · CLICK CAPTURES MOUSE · ESC RELEASES · FIRE CLICK/SPACE · F MINE · 1-6", BW / 2, 160);
     g.fillStyle = "#ff8a50";
     g.fillText("C DAILY · E EDITOR · O ALLY" + (this.allyOn ? " [ON]" : "") + " · N MUSIC " + (musicMuted ? "OFF" : "ON"), BW / 2, 170);
     g.fillStyle = "#8d99b8";
@@ -3508,6 +3519,7 @@
     removeEventListener("mousemove", this._mm);
     removeEventListener("mouseup", this._mu);
     this.canvas.removeEventListener("mousedown", this._md);
+    this.canvas.removeEventListener("contextmenu", this._ctxMenu);
     document.removeEventListener("fullscreenchange", this._fsc);
     if (this._resetTouch) this._resetTouch();
     this.mdown = false;

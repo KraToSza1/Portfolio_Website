@@ -331,8 +331,10 @@ a:focus-visible,
   top:calc(14px + var(--safe-top));
   z-index:5;
   display:flex;flex-direction:column;align-items:flex-start;gap:6px;
-  /* never collide with the sound toggle in the top-right corner */
-  max-width:min(calc(100vw - 96px), 940px);
+  /* pin both edges so a long planet list wraps instead of sliding off-screen */
+  right:max(72px, calc(env(safe-area-inset-right, 0px) + 62px));
+  min-width:0;
+  max-width:none;
 }
 .quick-nav[hidden]{display:none}
 
@@ -341,26 +343,25 @@ a:focus-visible,
 }
 
 .quick-nav__back{
-  display:none; /* mobile-only via media query */
   appearance:none;border:0;cursor:pointer;
   align-items:center;justify-content:center;
-  width:44px;height:44px;padding:0;
-  background:rgba(8,11,20,.9);
-  border:1px solid var(--line-strong);
-  color:var(--ink);
+  width:36px;height:36px;padding:0;flex:none;
+  background:transparent;
+  color:var(--ink-soft);
   border-radius:999px;
-  box-shadow:0 14px 40px rgba(0,0,0,.45);
-  transition:color .15s ease, border-color .15s ease, background .15s ease, transform .12s ease;
+  transition:color .15s ease, background .15s ease, transform .12s ease;
 }
 .quick-nav__back svg{
-  width:20px;height:20px;fill:currentColor;display:block;
+  width:18px;height:18px;fill:currentColor;display:block;
 }
 .quick-nav__back:hover{
   color:var(--gold);
-  border-color:rgba(255,224,129,.45);
-  background:rgba(16,22,36,.95);
+  background:rgba(255,224,129,.12);
 }
 .quick-nav__back:active{transform:scale(.94)}
+/* desktop: chevron lives inside the pill; bar copy stays hidden */
+.quick-nav__back--bar{display:none}
+.quick-nav__back--inline{display:inline-flex}
 
 .quick-nav__toggle{
   display:none; /* shown on small screens via media query below */
@@ -387,17 +388,36 @@ a:focus-visible,
 
 .quick-nav__list{
   display:flex;gap:4px;align-items:center;flex-wrap:wrap;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
   padding:6px;
   background:rgba(8,11,20,.9);
   border:1px solid var(--line);
   border-radius:22px;
   box-shadow:0 14px 40px rgba(0,0,0,.45);
+  max-height:34vh;
+  overflow-y:auto;
 }
 
-/* small screens: collapse into a dropdown menu + show back arrow */
+/* small screens: collapse into a dropdown menu; chevron sits beside Menu */
 @media (max-width:1099px){
   .quick-nav__toggle{display:inline-flex}
-  .quick-nav__back{display:inline-flex}
+  .quick-nav__back--inline{display:none}
+  .quick-nav__back--bar{
+    display:inline-flex;
+    width:44px;height:44px;
+    background:rgba(8,11,20,.9);
+    border:1px solid var(--line-strong);
+    box-shadow:0 14px 40px rgba(0,0,0,.45);
+    color:var(--ink);
+  }
+  .quick-nav__back--bar:hover{
+    color:var(--gold);
+    border-color:rgba(255,224,129,.45);
+    background:rgba(16,22,36,.95);
+  }
   .quick-nav__list{display:none}
   .quick-nav--open .quick-nav__list{
     display:flex;
@@ -1305,6 +1325,10 @@ html.lightbox-open{overflow:hidden}
   background:rgba(40,180,100,.12);
   box-shadow:0 0 12px rgba(60,200,120,.18);
 }
+.status-badge--built{
+  color:#d7e4ff;border-color:rgba(150,180,255,.45);
+  background:rgba(80,120,220,.14);
+}
 .status-badge--live::before{
   content:"";width:6px;height:6px;border-radius:50%;
   background:#4dff9a;box-shadow:0 0 8px #4dff9a;
@@ -1764,14 +1788,19 @@ button.link-btn{
   letter-spacing:.08em;text-transform:uppercase;
 }
 .arcade__btn:active{transform:scale(.96)}
-@media (pointer:coarse){
+/* Touch overlay only when primary pointer is coarse (phones/tablets).
+   Hybrid PCs with a mouse report pointer:fine — keep mouse free for the canvas. */
+@media (pointer:coarse) and (hover:none){
   .arcade__touch{display:block}
   .arcade__controls-mobile{display:inline}
   .arcade canvas{cursor:default}
   .arcade__stage{margin-bottom:8px}
 }
+@media (pointer:fine){
+  .arcade__touch{display:none !important}
+}
 /* Landscape phone: weapons clearly along the top, look pad lower */
-@media (pointer:coarse) and (orientation:landscape){
+@media (pointer:coarse) and (hover:none) and (orientation:landscape){
   .arcade__btn--map{
     left:6px;top:6px;
     min-height:28px;min-width:40px;

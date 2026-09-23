@@ -296,6 +296,7 @@ function resizeAll() {
   placeShipAt(ship.x || (width/2),
               ship.y || (height*0.86),
               ship.angle);
+  if (typeof layoutAllRooms === "function") layoutAllRooms();
 }
 const onResize = throttleRAF(() => { updateViewportVars(); resizeAll(); });
 addEventListener("resize", onResize, { passive:true });
@@ -711,7 +712,7 @@ function startWarp(theme = pickWarpTheme(true)){
   // megabytes of images during the warp animation caused visible stutter
   setTimeout(() => {
     try {
-      const allTargets = [...ROOMS[0].targets, ...ROOMS[1].targets];
+      const allTargets = ROOMS.flatMap(room => room.targets);
       const seen = new Set();
       const urls = [];
       allTargets.forEach(t => {
@@ -1099,15 +1100,20 @@ function bindCaseGalleries(root){
   });
 }
 
+function statusBadge(status){
+  if (status === "live") return `<span class="status-badge status-badge--live">Live</span>`;
+  if (status === "built") return `<span class="status-badge status-badge--built">Built</span>`;
+  if (status === "prototype") return `<span class="status-badge">Prototype</span>`;
+  return "";
+}
+
 function caseStudyHTML(cs){
   const pills = (cs.stack||cs.tags||[]).map(t=>`<span class="pill">${t}</span>`).join("");
   const bullets = (cs.points||cs.bullets||[]).map(b=>`<li>${b}</li>`).join("");
   const links = (cs.links||[]).map(l=>`<a class="link-btn" href="${l.href}" target="_blank" rel="noopener">${l.label}</a>`).join("");
   const gallery = casePreviewGallery(cs);
   const video = cs.video ? renderVideo(cs.video) : "";
-  const badge = cs.status === "live"
-    ? `<span class="status-badge status-badge--live">Live</span>`
-    : (cs.status === "prototype" ? `<span class="status-badge">Prototype</span>` : "");
+  const badge = statusBadge(cs.status);
   const meta = [
     cs.role ? `<div class="case__meta-item"><span class="case__meta-label">Role</span><span>${cs.role}</span></div>` : "",
     cs.year ? `<div class="case__meta-item"><span class="case__meta-label">Year</span><span>${cs.year}</span></div>` : "",
@@ -1456,6 +1462,465 @@ const CASE_CANTEEN = {
     { label:"GitHub →", href:"https://github.com/KraToSza1/MiniSME-elizes-canteen" }
   ]
 };
+const CASE_MEDIA = {
+  title:"Media.co.uk — Shopify Horizon",
+  summary:"Client storefront for Media.co.uk: a full Horizon theme pass plus a custom OOH and Radio filter system.",
+  role:"Shopify theme · client work for Marwan / ADSPLAY",
+  year:"2026",
+  type:"Client storefront",
+  stack:["Shopify","Liquid","Horizon","Tailwind","Search & Discovery","Metafields"],
+  status:"live",
+  problem:"Buyers needed to pick a country, then move between Out of Home and Radio without losing that context. Stock collection links dropped filters, and station detail lived in modals that did not follow campaign length.",
+  solution:"Customized the Horizon theme end to end: homepage country context carried into collection URLs, OOH/Radio sidebars for country, city, category and price, AJAX collection updates, a category switch that keeps the current filters, and radio/OOH modals with 1, 2 and 4 week pricing. Blog layout and structure were part of the same client engagement.",
+  outcome:"Published on the live Media.co.uk Shopify store, with filter behavior wired to Shopify Search & Discovery metafields instead of a fake client-side list.",
+  highlights:[
+    { value:"Live", label:"media.co.uk" },
+    { value:"Horizon", label:"Theme overhaul" },
+    { value:"Filters", label:"Country + category" }
+  ],
+  hero:"assets/images/cases/previews/media/01-home.jpg",
+  thumb:"assets/images/cases/previews/media/01-home.jpg",
+  previews:[
+    "assets/images/cases/previews/media/01-home.jpg",
+    "assets/images/cases/previews/media/02-ooh.jpg"
+  ],
+  points:[
+    "Homepage country choice is carried into OOH and Radio collection links.",
+    "Filter sidebars for country, city, category, and min/max price, with AJAX grid updates.",
+    "Switch between OOH and Radio without dropping the active filters.",
+    "Station cards open detail modals with duration-based pricing.",
+    "Theme templates, sections, and snippets rebuilt around the media marketplace, not a generic shop."
+  ],
+  links:[{ label:"Visit Media.co.uk →", href:"https://www.media.co.uk" }]
+};
+const CASE_FEEDBACK = {
+  title:"Client Feedback Portal",
+  summary:"Inbox for client feedback: one submission per engagement, owner replies, and a clear addressed state.",
+  role:"Full-stack · Next.js + Supabase",
+  year:"2026",
+  type:"Client tool",
+  stack:["Next.js","Supabase","Postgres RLS","Auth","Storage"],
+  status:"live",
+  problem:"Feedback scattered across email is hard to filter, reply to, and close.",
+  solution:"A Next.js app where clients submit once per engagement and owners filter the inbox, reply, and mark items addressed. Postgres row-level security keeps each side on its own data.",
+  outcome:"A live portal with auth, private storage, and an owner inbox.",
+  highlights:[
+    { value:"RLS", label:"Row security" },
+    { value:"Inbox", label:"Owner workflow" },
+    { value:"Live", label:"On Vercel" }
+  ],
+  hero:"assets/images/cases/previews/feedback/01-home.jpg",
+  thumb:"assets/images/cases/previews/feedback/01-home.jpg",
+  previews:["assets/images/cases/previews/feedback/01-home.jpg"],
+  points:[
+    "Client submit-once flow per engagement.",
+    "Owner filters, replies, and marks items addressed.",
+    "Supabase Auth, Postgres RLS, and private Storage."
+  ],
+  links:[{ label:"Open live app →", href:"https://client-feedback-portal-two.vercel.app" }]
+};
+const CASE_BRAND = {
+  title:"Brand Design System",
+  summary:"A brand expressed as code: design tokens, a React component library built only from those tokens, and a script that extracts tokens from PowerPoint theme XML.",
+  role:"Design systems · frontend",
+  year:"2026",
+  type:"Design system",
+  stack:["React","CSS","Design tokens","PowerPoint XML"],
+  status:"built",
+  problem:"Brand rules drift when they live in slide decks instead of the UI that ships.",
+  solution:"tokens.json is the source of truth. CSS custom properties, element defaults, and components all read from it. A zero-dependency script pulls the exact tokens out of a PowerPoint theme so the system is extracted, not invented.",
+  outcome:"A readable, machine-checkable brand system with components, layouts, and a demo that renders every piece.",
+  highlights:[
+    { value:"Tokens", label:"Single source" },
+    { value:"11", label:"Components" },
+    { value:"PPTX", label:"Token extract" }
+  ],
+  points:[
+    "Design tokens as JSON, mirrored into CSS custom properties.",
+    "Component library that is not allowed to invent colors outside the tokens.",
+    "Extractor for PowerPoint theme XML."
+  ],
+  links:[{ label:"GitHub →", href:"https://github.com/KraToSza1/brand-design-system" }]
+};
+const CASE_DDQ = {
+  title:"DDQ Consistency",
+  summary:"A reference fix so a RAG questionnaire returns exactly one Yes, No, or Unknown per question.",
+  role:"Evaluation pipeline",
+  year:"2026",
+  type:"AI reliability",
+  stack:["Python","RAG","pytest","Static site"],
+  status:"live",
+  problem:"One model call for a whole questionnaire can drop questions. The response length is whatever came back, and a filter can shorten it again, with no error.",
+  solution:"A pipeline that guarantees one result per question, with a browser bench and a pytest suite that runs the invariant across failure rates.",
+  outcome:"A public interactive bench and a tested invariant: N questions in, N answers out.",
+  highlights:[
+    { value:"1:1", label:"Question to answer" },
+    { value:"125", label:"Invariant runs" },
+    { value:"Live", label:"Browser bench" }
+  ],
+  hero:"assets/images/cases/previews/ddq/01-home.jpg",
+  thumb:"assets/images/cases/previews/ddq/01-home.jpg",
+  previews:["assets/images/cases/previews/ddq/01-home.jpg"],
+  points:[
+    "Stops silent question loss from a single batched model call.",
+    "Side-by-side demo that needs no API key.",
+    "Tests cover the invariant from 0% to 100% failure rates."
+  ],
+  links:[
+    { label:"Open the bench →", href:"https://kratosza1.github.io/ddq-consistency/" },
+    { label:"GitHub →", href:"https://github.com/KraToSza1/ddq-consistency" }
+  ]
+};
+const CASE_DAWN = {
+  title:"Dawnward Learning",
+  summary:"Eight-page static site for Dawnward Learning, built to Brand Guidelines v1.0.",
+  role:"Frontend · static site",
+  year:"2026",
+  type:"Marketing site",
+  stack:["HTML","CSS","JavaScript"],
+  status:"built",
+  problem:"The brand needed a site that matched the guidelines without a framework or a build step.",
+  solution:"One shared stylesheet, one shared script, and eight pages. The deployable site is the dist folder.",
+  outcome:"A brand-accurate static site that can be dropped on any host.",
+  highlights:[
+    { value:"8", label:"Pages" },
+    { value:"0", label:"Build step" },
+    { value:"v1", label:"Brand guidelines" }
+  ],
+  hero:"assets/images/cases/previews/dawnward/01-home.jpg",
+  thumb:"assets/images/cases/previews/dawnward/01-home.jpg",
+  previews:["assets/images/cases/previews/dawnward/01-home.jpg"],
+  points:[
+    "Applied the written brand guidelines instead of approximating them.",
+    "Shared CSS and JS across every page.",
+    "No framework and no install required to ship."
+  ],
+  links:[]
+};
+const CASE_STRIDE = {
+  title:"Stride Rewards",
+  summary:"Mobile-first web app for the Ovitoz fitness-to-earn beta.",
+  role:"Product UI · Ovitoz",
+  year:"2026",
+  type:"Mobile web MVP",
+  stack:["Mobile web","Dark UI","Rewards"],
+  status:"prototype",
+  problem:"The beta needed a phone-first rewards experience with a specific obsidian and glow visual system, not a generic fitness template.",
+  solution:"A mobile-first rewards app skinned to the Ovitoz palette and structured for the beta MVP.",
+  outcome:"A beta-ready mobile web surface for fitness-to-earn.",
+  highlights:[
+    { value:"Mobile", label:"First" },
+    { value:"Ovitoz", label:"Beta MVP" },
+    { value:"Glow", label:"Visual system" }
+  ],
+  points:[
+    "Built to the specified dark obsidian gradient and accent glow.",
+    "Structured as the Ovitoz beta, not a generic tracker.",
+    "Mobile-first layout for the rewards loop."
+  ],
+  links:[]
+};
+const CASE_OVITOZ = {
+  title:"Ovitoz Web Platform",
+  summary:"Member portal, B2B portal, and super-admin for the Ovitoz fitness-to-earn platform.",
+  role:"Product UI · Ovitoz",
+  year:"2026",
+  type:"Web platform",
+  stack:["Responsive web","Member portal","B2B","Admin"],
+  status:"prototype",
+  problem:"The public app, members, business customers, and admins each needed a surface in the same dark glow system.",
+  solution:"A responsive platform covering the member portal, B2B portal, and super-admin, aligned to the VIP beta and the healthy-lifestyle rewards pillar.",
+  outcome:"One visual system across the public site and the three portals.",
+  highlights:[
+    { value:"3", label:"Portals" },
+    { value:"B2B", label:"Business side" },
+    { value:"Admin", label:"Super-admin" }
+  ],
+  points:[
+    "Member, B2B, and super-admin surfaces in one system.",
+    "Dark glow aesthetic carried through every portal.",
+    "Scoped to the fitness rewards beta."
+  ],
+  links:[]
+};
+const CASE_MALL = {
+  title:"Mall Pilot",
+  summary:"Mall discovery and floor-plan prototype seeded from OpenStreetMap, with permission-aware indoor maps.",
+  role:"Product · maps",
+  year:"2026",
+  type:"PWA prototype",
+  stack:["React","TypeScript","Vite","PWA","OpenStreetMap"],
+  status:"prototype",
+  problem:"Public map data can find malls. It cannot pretend to be an official indoor route.",
+  solution:"A React PWA that seeds Gauteng mall records from OpenStreetMap, keeps the license and source on each record, and treats indoor floor plans as permissioned data rather than scraped maps.",
+  outcome:"A discovery prototype with an auditable open-data import and a separate path for official floor plans.",
+  highlights:[
+    { value:"OSM", label:"Open data seed" },
+    { value:"ODbL", label:"Attribution kept" },
+    { value:"PWA", label:"Installable" }
+  ],
+  points:[
+    "Curated mall records normalized from OpenStreetMap.",
+    "Raw Overpass response kept so the import can be audited.",
+    "Indoor routing treated as permissioned floor-plan data."
+  ],
+  links:[]
+};
+const CASE_LIFE = {
+  title:"Life Admin Copilot",
+  summary:"Local document Q&A: files are embedded into SQLite and answered through a Fastify API and an Expo client.",
+  role:"Full-stack · local-first",
+  year:"2026",
+  type:"Personal ops tool",
+  stack:["Fastify","SQLite","Embeddings","Expo"],
+  status:"built",
+  problem:"Life admin documents are useless if the only way to search them is opening every PDF.",
+  solution:"Ingest documents, embed them in a local SQLite store, and serve questions from a Fastify API to an Expo app. The corpus stays on the machine.",
+  outcome:"A local-first copilot for personal documents, with no cloud document store.",
+  highlights:[
+    { value:"Local", label:"SQLite corpus" },
+    { value:"API", label:"Fastify" },
+    { value:"Expo", label:"Mobile client" }
+  ],
+  points:[
+    "Document ingest and embeddings in a local database.",
+    "Question answering through a small API.",
+    "Expo client for asking from a phone."
+  ],
+  links:[]
+};
+const CASE_SEO = {
+  title:"SEO Dashboard",
+  summary:"Streamlit dashboard for domain SEO: on-page analysis, keywords, and backlinks.",
+  role:"Data tool · Python",
+  year:"2025–26",
+  type:"Ops tool",
+  stack:["Python","Streamlit","SEO"],
+  status:"built",
+  problem:"SEO checks spread across tabs and spreadsheets do not stay scoped to one domain.",
+  solution:"A professional Streamlit dashboard with domain-level tracking, on-page analysis, keyword tracking, and backlink analytics.",
+  outcome:"One place to manage more than one domain’s SEO work.",
+  highlights:[
+    { value:"Domains", label:"Scoped analysis" },
+    { value:"On-page", label:"Checks" },
+    { value:"Python", label:"Streamlit" }
+  ],
+  points:[
+    "Add and switch domains without mixing their stats.",
+    "On-page, keyword, and backlink views in one app.",
+    "Built as an operator tool, not a one-off script."
+  ],
+  links:[]
+};
+const CASE_PURGE = {
+  title:"PurgeDeck",
+  summary:"Windows maintenance app: cleanup, a game deck, sleep and focus modes, plus thermal and process attribution.",
+  role:"Desktop · .NET",
+  year:"2026",
+  type:"Windows app",
+  stack:["C#",".NET 10","WPF","SQLite"],
+  status:"built",
+  problem:"Cleanup tools either do too little or sleep processes that games and anti-cheat still need.",
+  solution:"A personal Windows app with cleanup, a game deck, live sleep and focus modes, GPU and process attribution, and thermal and fan guidance. Protected game and anti-cheat processes are left running.",
+  outcome:"A tested desktop app with UI smoke tests on both themes and a local database under LocalAppData.",
+  highlights:[
+    { value:".NET", label:"Windows app" },
+    { value:"Focus", label:"Sleep mode" },
+    { value:"Safe", label:"Games stay up" }
+  ],
+  points:[
+    "Cleanup plus a game-oriented deck.",
+    "Sleep and focus modes that refuse to suspend protected processes.",
+    "Thermal, acoustic, GPU, and process views.",
+    "UI tests cover both themes."
+  ],
+  links:[]
+};
+const CASE_POE = {
+  title:"POE2 Progression Doctor",
+  summary:"Local Path of Exile 2 companion that explains why a build is stuck. Read-only. No injection, no automation.",
+  role:"Desktop companion",
+  year:"2026",
+  type:"Game companion",
+  stack:["Local-first","Read-only files"],
+  status:"built",
+  problem:"Players get stuck and the usual advice is a wall of build-guide text.",
+  solution:"A local companion that uses read-only file access and manual input to point at the next fix. It does not read memory, inject, automate input, or control the game.",
+  outcome:"A safe progression tool that stays outside the game process.",
+  highlights:[
+    { value:"Read-only", label:"No injection" },
+    { value:"Local", label:"On your machine" },
+    { value:"Next", label:"What to fix" }
+  ],
+  points:[
+    "Finds the next concrete fix for a stuck build.",
+    "Read-only files and manual input only.",
+    "Not affiliated with Grinding Gear Games."
+  ],
+  links:[]
+};
+const CASE_SOUL = {
+  title:"Buried Alive Studios",
+  summary:"Studio site for Buried Alive Studios and the flagship game Soulbound Logistics.",
+  role:"Web · game studio",
+  year:"2026",
+  type:"Studio site",
+  stack:["Next.js","React"],
+  status:"built",
+  problem:"An unreleased game still needs a studio home: brand, world, how it plays, and a press sheet.",
+  solution:"A sectioned site from studio brand through the game’s zones, play loop, press fact sheet, and wishlist contact.",
+  outcome:"A complete studio and game presentation, ready to deploy.",
+  highlights:[
+    { value:"Studio", label:"Brand site" },
+    { value:"Zones", label:"Game world" },
+    { value:"Press", label:"Fact sheet" }
+  ],
+  points:[
+    "Studio story and the Soulbound Logistics pitch on one site.",
+    "World zones and play loop written for players and press.",
+    "Contact and wishlist close the page."
+  ],
+  links:[]
+};
+const CASE_STUDIES = {
+  title:"UE5 Studies",
+  summary:"A 24-module Unreal Engine 5.8 curriculum inside one third-person project, with an Epic docs library and checkpoint gates.",
+  role:"UE5 tools · curriculum",
+  year:"2026",
+  type:"Learning tool",
+  stack:["UE5.8","Blueprints","C++","Desktop launcher"],
+  status:"built",
+  problem:"Unreal tutorials do not stack into one project, and the official docs are too large to browse beside the editor.",
+  solution:"One Studies project. Twenty-four modules build a third-person game. A desktop launcher opens a path through those modules, a large Epic library index, genres, and question gates.",
+  outcome:"A curriculum you can launch from the desktop and walk in order.",
+  highlights:[
+    { value:"24", label:"Modules" },
+    { value:"UE 5.8", label:"One project" },
+    { value:"Gates", label:"Checkpoints" }
+  ],
+  points:[
+    "Modules stack into a single third-person game.",
+    "Epic Learning and docs entries indexed beside the path.",
+    "Question and checkpoint gates before you move on."
+  ],
+  links:[]
+};
+const CASE_INFERNO = {
+  title:"Inferno — Retro FPS",
+  summary:"A complete retro FPS drawn in a canvas: raycast walls, six weapons, and five themed levels.",
+  role:"Game · canvas",
+  year:"2026",
+  type:"Playable game",
+  stack:["Canvas","JavaScript","Raycasting"],
+  status:"live",
+  problem:"A portfolio game that needs an engine is a demo reel. This one had to run as plain script in the page.",
+  solution:"Raycast rendering, sliding doors, six weapons, 19 enemy types, keycards, hazards, teleporters, a level editor, a daily challenge, and an ending cinematic. Every pixel is drawn in code.",
+  outcome:"Playable from the Arcade planet on this site, including a mobile touch layout.",
+  highlights:[
+    { value:"6", label:"Weapons" },
+    { value:"5", label:"Themed levels" },
+    { value:"0", label:"Game engine" }
+  ],
+  points:[
+    "Raycast walls, doors, lifts, and hazards.",
+    "Weapons, keycards, and a bestiary including minibosses.",
+    "Level editor, daily challenge, and co-op wraith ally.",
+    "Open it from the Arcade planet."
+  ],
+  links:[]
+};
+const CASE_OATH = {
+  title:"Silent Oath & Blood Rift",
+  summary:"One link, two short games: a tactical FPS and an action RPG, routed by who is playing.",
+  role:"Web games",
+  year:"2026",
+  type:"Game prototype",
+  stack:["TypeScript","three.js","Kenney assets"],
+  status:"prototype",
+  problem:"Two different players needed two different five-minute games without two different URLs.",
+  solution:"An identity gate sends one player into a tactical FPS and the other into a dungeon action RPG, using Kenney’s factory, blaster, dungeon, and graveyard kits.",
+  outcome:"A dual-game prototype that branches on the player instead of the link.",
+  highlights:[
+    { value:"2", label:"Games" },
+    { value:"1", label:"Link" },
+    { value:"~5m", label:"Each run" }
+  ],
+  points:[
+    "Tactical FPS path with a factory and blaster kit.",
+    "Action RPG path with dungeon and graveyard kits.",
+    "The gate picks the game. The URL stays the same."
+  ],
+  links:[]
+};
+const CASE_MENU = {
+  title:"UE5 Main Menu",
+  summary:"A modular Unreal Engine 5 main menu, built as a complete UI rather than a single widget.",
+  role:"Game UI · UE5",
+  year:"2025",
+  type:"Game UI",
+  stack:["UE5","UMG","Blueprints"],
+  status:"built",
+  problem:"Main menus turn into one giant widget that cannot be restyled or extended.",
+  solution:"A modular main-menu UI with separated screens so navigation, settings, and presentation can change independently.",
+  outcome:"A finished menu system ready to drop into a game.",
+  highlights:[
+    { value:"Modular", label:"Screens" },
+    { value:"UE5", label:"UMG" },
+    { value:"Complete", label:"Menu flow" }
+  ],
+  points:[
+    "Split the menu into modules instead of one widget.",
+    "Built as a full front-end for a game, not a mock.",
+    "Structured so later games can reuse the flow."
+  ],
+  links:[]
+};
+const CASE_MP = {
+  title:"UE5 Multiplayer Setup",
+  summary:"A baseline Unreal Engine 5 multiplayer setup for LAN and Steam online play.",
+  role:"Gameplay · UE5",
+  year:"2025",
+  type:"Multiplayer foundation",
+  stack:["UE5","C++","LAN","Steam"],
+  status:"built",
+  problem:"Every online prototype re-solves sessions, LAN discovery, and Steam before the game exists.",
+  solution:"A small, explicit setup for LAN and Steam sessions so later games start from a working online skeleton.",
+  outcome:"A reusable multiplayer baseline rather than a one-off match.",
+  highlights:[
+    { value:"LAN", label:"Local sessions" },
+    { value:"Steam", label:"Online" },
+    { value:"UE5", label:"Foundation" }
+  ],
+  points:[
+    "LAN session flow for local play.",
+    "Steam path for online sessions.",
+    "Kept as a setup other UE5 games can start from."
+  ],
+  links:[]
+};
+const CASE_FOREX = {
+  title:"Forex Assist",
+  summary:"A machine-learning assistant for forex workflows, published as a research project.",
+  role:"ML experiment",
+  year:"2025",
+  type:"Research project",
+  stack:["Python","Machine learning"],
+  status:"prototype",
+  problem:"Manual chart watching does not scale into a repeatable research loop.",
+  solution:"A machine-learning project aimed at assisting forex decisions, kept as an experiment with public source.",
+  outcome:"A public research repo, not a broker or a promise of returns.",
+  highlights:[
+    { value:"ML", label:"Assist" },
+    { value:"Python", label:"Research" },
+    { value:"Public", label:"Source" }
+  ],
+  points:[
+    "Explores machine learning as an assist for forex workflows.",
+    "Source is public for review.",
+    "It is research code, not financial advice."
+  ],
+  links:[{ label:"GitHub →", href:"https://github.com/KraToSza1/My_Forex_Trading_Machinelearning_Bot" }]
+};
 
 // ---------- Certifications (richer) ----------
 const RAW_CERTS = (SITE.certifications && SITE.certifications.length ? SITE.certifications : [
@@ -1651,7 +2116,8 @@ const aboutHTML = `
           <p class="about__bio-text">
             I’m also a founder-builder. My flagship product is
             <a href="https://whts4dinner.com" target="_blank" rel="noopener"><strong class="highlight">Whts4dinner.com</strong></a>
-            — a live meal-planning app I built with my beautiful partner — alongside tools like QuotePilot, ForgeQuest AI, StorIQ, Elize’s Canteen, and Will Tool.
+            — a live meal-planning app I built with my beautiful partner — alongside tools like QuotePilot, ForgeQuest AI, Elize’s Canteen, and Will Tool.
+            Client work includes the live <a href="https://www.media.co.uk" target="_blank" rel="noopener"><strong class="highlight">Media.co.uk</strong></a> Shopify theme: Horizon template, OOH and Radio filters, shipped for Marwan at ADSPLAY.
             On the game side I craft cinematic mission HUDs, ARPG menu systems, and UI that speaks the same language as game state.
           </p>
           <p class="about__bio-text">
@@ -1665,6 +2131,7 @@ const aboutHTML = `
               <span class="soft-skill-tag">React products</span>
               <span class="soft-skill-tag">Mission HUDs</span>
               <span class="soft-skill-tag">AI-assisted tools</span>
+              <span class="soft-skill-tag">Shopify themes</span>
               <span class="soft-skill-tag">Performance budgets</span>
             </div>
           </div>
@@ -1683,9 +2150,16 @@ const aboutHTML = `
               </div>
             </div>
             <div class="about__detail-item">
+              <div class="detail-item__years">2026</div>
+              <div class="detail-item__desc">
+                <strong>Media.co.uk — Shopify theme</strong><br>
+                Horizon template overhaul and a custom OOH / Radio filter system for ADSPLAY, live on media.co.uk.
+              </div>
+            </div>
+            <div class="about__detail-item">
               <div class="detail-item__years">2025–26</div>
               <div class="detail-item__desc">
-                <strong>Product builds — QuotePilot, ForgeQuest, StorIQ, MiniSME</strong><br>
+                <strong>Product builds — QuotePilot, ForgeQuest, MiniSME</strong><br>
                 Shipped AI / SME web tools and location SEO tooling end-to-end on Vercel.
               </div>
             </div>
@@ -1885,7 +2359,7 @@ function arcadeHTML(){
         </div>
       </div>
       <div class="arcade__controls">
-        <span><strong>Desktop:</strong> WASD move · mouse aim · click/space fire · 1–6 weapons · F drop mine · M map · P pause · [ ] difficulty</span>
+        <span><strong>Desktop:</strong> WASD move · click to capture mouse look (Esc releases) · click/space fire · 1–6 weapons · F drop mine · M map · P pause · [ ] difficulty</span>
         <span><strong>Keycards:</strong> red / blue / yellow open matching doors · <strong>Mods:</strong> rapid · spread · lifesteal</span>
         <span><strong>Title screen:</strong> C daily · E editor · O ally · N mute music · <strong>In-game:</strong> N mute music · <strong>Intermission/win:</strong> S score card</span>
         <span class="arcade__controls-mobile"><strong>Mobile:</strong> left stick move · right pad aim · Fire button · 1–6 weapons</span>
@@ -1921,6 +2395,23 @@ const PROJECTS = [
     ]
   },
   {
+    title:"Media.co.uk",
+    summary:"Shopify Horizon theme for Media.co.uk — custom OOH and Radio filters, and a full template pass for Marwan / ADSPLAY.",
+    status:"live",
+    thumb:"assets/images/cases/previews/media/01-home.jpg",
+    requires:["Shopify","Liquid","Horizon","Tailwind","Metafields"],
+    does:[
+      "Country, city, category, and price filters on OOH and Radio",
+      "Homepage country context carried into collection results",
+      "Station modals with 1, 2, and 4 week pricing",
+      "Published theme on the live store"
+    ],
+    links:[
+      { label:"Visit Media.co.uk", href:"https://www.media.co.uk" },
+      { label:"Case study →", case:"MEDIA" }
+    ]
+  },
+  {
     title:"QuotePilot AI",
     summary:"Lead, quote & follow-up PWA for service SMEs — cut time-to-quote.",
     status:"live",
@@ -1953,22 +2444,6 @@ const PROJECTS = [
     ]
   },
   {
-    title:"StorIQ Location SEO Builder",
-    summary:"Facility location page production cockpit for SEO-ready pages at scale.",
-    status:"live",
-    thumb:"assets/images/cases/previews/storiq/01-home.jpg",
-    requires:["React","TypeScript","SEO","Content Ops","Vercel"],
-    does:[
-      "Location page generation workflow",
-      "Consistent local SEO structure",
-      "Live production tooling"
-    ],
-    links:[
-      { label:"Open StorIQ", href:"https://storiq-location-seo-builder.vercel.app" },
-      { label:"Case study →", case:"STORIQ" }
-    ]
-  },
-  {
     title:"Elize's Canteen (MiniSME)",
     summary:"Corporate canteen ordering UI — menus and daily staff flows.",
     status:"live",
@@ -1998,6 +2473,53 @@ const PROJECTS = [
     links:[
       { label:"Open live demo", href:"https://mvp-tool-will-form-generator.vercel.app" },
       { label:"Case study →", case:"B" }
+    ]
+  },
+  {
+    title:"Client Feedback Portal",
+    summary:"Clients submit once per engagement. Owners filter, reply, and close the loop.",
+    status:"live",
+    thumb:"assets/images/cases/previews/feedback/01-home.jpg",
+    requires:["Next.js","Supabase","Postgres RLS","Auth"],
+    does:[
+      "One submission per engagement",
+      "Owner inbox with replies and addressed state",
+      "Row-level security so each side only sees its own data"
+    ],
+    links:[
+      { label:"Open live app", href:"https://client-feedback-portal-two.vercel.app" },
+      { label:"Case study →", case:"FEEDBACK" }
+    ]
+  },
+  {
+    title:"DDQ Consistency",
+    summary:"RAG questionnaires that return exactly one Yes, No, or Unknown per question.",
+    status:"live",
+    thumb:"assets/images/cases/previews/ddq/01-home.jpg",
+    requires:["Python","RAG","pytest"],
+    does:[
+      "Stops silent dropped questions",
+      "Browser bench with no API key",
+      "Invariant tested across failure rates"
+    ],
+    links:[
+      { label:"Open the bench", href:"https://kratosza1.github.io/ddq-consistency/" },
+      { label:"Case study →", case:"DDQ" }
+    ]
+  },
+  {
+    title:"Brand Design System",
+    summary:"Design tokens, a React library built only from those tokens, and a PowerPoint theme extractor.",
+    status:"built",
+    requires:["React","CSS","Design tokens"],
+    does:[
+      "tokens.json as the only source of color and type",
+      "Components that cannot invent values outside the tokens",
+      "Extractor for PowerPoint theme XML"
+    ],
+    links:[
+      { label:"GitHub", href:"https://github.com/KraToSza1/brand-design-system" },
+      { label:"Case study →", case:"BRAND" }
     ]
   },
   {
@@ -2047,26 +2569,218 @@ const PROJECTS = [
       { label:"GitHub", href:"https://github.com/KraToSza1/Farmilly_Mobile_App" },
       { label:"Case study →", case:"D" }
     ]
+  },
+  {
+    title:"Dawnward Learning",
+    summary:"Eight-page static site matched to Dawnward’s brand guidelines, with no build step.",
+    status:"built",
+    thumb:"assets/images/cases/previews/dawnward/01-home.jpg",
+    requires:["HTML","CSS","JavaScript"],
+    does:[
+      "Eight pages on one stylesheet and one script",
+      "Brand Guidelines v1.0 applied as written",
+      "Deployable as static files"
+    ],
+    links:[{ label:"Case study →", case:"DAWN" }]
+  },
+  {
+    title:"Stride Rewards",
+    summary:"Mobile-first fitness-to-earn beta for Ovitoz.",
+    status:"prototype",
+    requires:["Mobile web","Rewards UI"],
+    does:[
+      "Phone-first rewards loop",
+      "Obsidian and glow visual system",
+      "Scoped to the Ovitoz beta"
+    ],
+    links:[{ label:"Case study →", case:"STRIDE" }]
+  },
+  {
+    title:"Ovitoz Web Platform",
+    summary:"Member portal, B2B portal, and super-admin in the Ovitoz glow system.",
+    status:"prototype",
+    requires:["Responsive web","Portals","Admin"],
+    does:[
+      "Member, business, and admin surfaces",
+      "Shared dark glow visual system",
+      "Built around the fitness rewards beta"
+    ],
+    links:[{ label:"Case study →", case:"OVITOZ" }]
+  },
+  {
+    title:"Mall Pilot",
+    summary:"Mall discovery seeded from OpenStreetMap, with indoor maps kept as permissioned floor plans.",
+    status:"prototype",
+    requires:["React","TypeScript","PWA","OpenStreetMap"],
+    does:[
+      "Gauteng mall records from open data",
+      "License and source kept on each import",
+      "Indoor routing separated from public map data"
+    ],
+    links:[{ label:"Case study →", case:"MALL" }]
+  },
+  {
+    title:"Life Admin Copilot",
+    summary:"Local document Q&A with SQLite embeddings, a Fastify API, and an Expo client.",
+    status:"built",
+    requires:["Fastify","SQLite","Embeddings","Expo"],
+    does:[
+      "Ingests documents on the machine",
+      "Answers questions from a local store",
+      "Expo client for the phone"
+    ],
+    links:[{ label:"Case study →", case:"LIFE" }]
+  },
+  {
+    title:"SEO Dashboard",
+    summary:"Streamlit cockpit for domain SEO, on-page checks, keywords, and backlinks.",
+    status:"built",
+    requires:["Python","Streamlit","SEO"],
+    does:[
+      "Domain-scoped tracking",
+      "On-page, keyword, and backlink views",
+      "Built for more than one site"
+    ],
+    links:[{ label:"Case study →", case:"SEO" }]
+  },
+  {
+    title:"PurgeDeck",
+    summary:"Windows maintenance app with cleanup, focus mode, and thermal views. Protected game processes stay running.",
+    status:"built",
+    requires:["C#",".NET 10","WPF"],
+    does:[
+      "Cleanup, game deck, and focus / sleep modes",
+      "GPU, process, and thermal attribution",
+      "Will not sleep anti-cheat or game processes"
+    ],
+    links:[{ label:"Case study →", case:"PURGE" }]
+  },
+  {
+    title:"POE2 Progression Doctor",
+    summary:"Read-only Path of Exile 2 companion. No memory reading, injection, or automation.",
+    status:"built",
+    requires:["Local-first","Read-only"],
+    does:[
+      "Points at the next fix for a stuck build",
+      "Uses files and manual input only",
+      "Stays outside the game process"
+    ],
+    links:[{ label:"Case study →", case:"POE" }]
+  },
+  {
+    title:"Buried Alive Studios",
+    summary:"Studio site for Buried Alive Studios and Soulbound Logistics.",
+    status:"built",
+    requires:["Next.js","React"],
+    does:[
+      "Studio brand and game pitch",
+      "World zones and play loop",
+      "Press fact sheet and wishlist"
+    ],
+    links:[{ label:"Case study →", case:"SOUL" }]
+  },
+  {
+    title:"UE5 Studies",
+    summary:"24-module Unreal Engine 5.8 curriculum in one third-person project.",
+    status:"built",
+    requires:["UE5.8","Blueprints","C++"],
+    does:[
+      "Modules that stack into one game",
+      "Epic docs library beside the path",
+      "Checkpoint gates between modules"
+    ],
+    links:[{ label:"Case study →", case:"STUDIES" }]
+  },
+  {
+    title:"Inferno — Retro FPS",
+    summary:"Raycast FPS in a canvas: six weapons, five themed levels, no engine.",
+    status:"live",
+    requires:["Canvas","JavaScript","Raycasting"],
+    does:[
+      "Doors, hazards, keycards, and 19 enemy types",
+      "Level editor and daily challenge",
+      "Playable on this site from the Arcade planet"
+    ],
+    links:[
+      { label:"Play it", arcade:true },
+      { label:"Case study →", case:"INFERNO" }
+    ]
+  },
+  {
+    title:"Silent Oath & Blood Rift",
+    summary:"One link that routes into either a short tactical FPS or a short action RPG.",
+    status:"prototype",
+    requires:["TypeScript","WebGL"],
+    does:[
+      "Identity gate picks the game",
+      "Tactical FPS and dungeon ARPG",
+      "About five minutes each"
+    ],
+    links:[{ label:"Case study →", case:"OATH" }]
+  },
+  {
+    title:"UE5 Main Menu",
+    summary:"Modular Unreal main menu, split into screens instead of one widget.",
+    status:"built",
+    requires:["UE5","UMG","Blueprints"],
+    does:[
+      "Separated menu screens",
+      "Full front-end flow",
+      "Reusable across later games"
+    ],
+    links:[{ label:"Case study →", case:"MENU" }]
+  },
+  {
+    title:"UE5 Multiplayer Setup",
+    summary:"LAN and Steam session baseline for Unreal Engine 5.",
+    status:"built",
+    requires:["UE5","C++","Steam","LAN"],
+    does:[
+      "Local LAN sessions",
+      "Steam online path",
+      "A skeleton later games can start from"
+    ],
+    links:[{ label:"Case study →", case:"MP" }]
+  },
+  {
+    title:"Forex Assist",
+    summary:"Machine-learning research project for assisting forex workflows. Not financial advice.",
+    status:"prototype",
+    requires:["Python","Machine learning"],
+    does:[
+      "Research loop around forex signals",
+      "Public source for review",
+      "An experiment, not a trading product"
+    ],
+    links:[
+      { label:"GitHub", href:"https://github.com/KraToSza1/My_Forex_Trading_Machinelearning_Bot" },
+      { label:"Case study →", case:"FOREX" }
+    ]
   }
 ];
 
 const CASE_BY_KEY = {
   W4D: CASE_W4D, A: CASE_A, B: CASE_B, C: CASE_C, D: CASE_D,
-  STORIQ: CASE_STORIQ, FORGE: CASE_FORGE, QUOTE: CASE_QUOTE, CANTEEN: CASE_CANTEEN
+  FORGE: CASE_FORGE, QUOTE: CASE_QUOTE, CANTEEN: CASE_CANTEEN,
+  MEDIA: CASE_MEDIA, FEEDBACK: CASE_FEEDBACK, BRAND: CASE_BRAND, DDQ: CASE_DDQ,
+  DAWN: CASE_DAWN, STRIDE: CASE_STRIDE, OVITOZ: CASE_OVITOZ, MALL: CASE_MALL,
+  LIFE: CASE_LIFE, SEO: CASE_SEO, PURGE: CASE_PURGE, POE: CASE_POE, SOUL: CASE_SOUL,
+  STUDIES: CASE_STUDIES, INFERNO: CASE_INFERNO, OATH: CASE_OATH, MENU: CASE_MENU,
+  MP: CASE_MP, FOREX: CASE_FOREX
 };
 
 function projectsHTML(){
   const cards = PROJECTS.map((p, i) => {
-    const badge = p.status === "live"
-      ? `<span class="status-badge status-badge--live">Live</span>`
-      : (p.status === "prototype" ? `<span class="status-badge">Prototype</span>` : "");
+    const badge = statusBadge(p.status);
     const thumb = p.thumb
       ? `<div class="card__media"><img class="card__thumb" src="${p.thumb}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.style.display='none'"></div>`
       : "";
     const linkHtml = (p.links||[]).map(l => {
+      if (l.arcade) return `<button type="button" class="link-btn" data-open-arcade>${l.label}</button>`;
       if (l.case && CASE_BY_KEY[l.case]) {
         return `<button type="button" class="link-btn" data-case="${l.case}">${l.label}</button>`;
       }
+      if (!l.href) return "";
       return `<a class="link-btn" href="${l.href}" target="_blank" rel="noopener">${l.label}</a>`;
     }).join("");
     return `
@@ -2087,7 +2801,7 @@ function projectsHTML(){
     </article>`;
   }).join("");
   return `
-    <p class="projects-intro">Shipped products, client tools, and game UI systems — live demos first.</p>
+    <p class="projects-intro">Shipped products, client storefronts, and game systems — live work first. Flagship worlds are in the solar system. The Milky Way and Andromeda hold the rest.</p>
     <div class="grid-cards">${cards}</div>
     <p style="margin-top:12px">Want the source or a deeper walkthrough? <a href="${LINKS.email}">Email me</a> · or jump to <strong>Solar System →</strong> for full case studies.</p>`;
 }
@@ -2220,15 +2934,40 @@ const ROOMS = [
   ]},
   { targets: [
     { name: "Verdis", px:50, py:42, r:46, planet: PLANETS.mint, label:"Whts4dinner", action: () => openLanding("Whts4dinner.com — Live Product", caseStudyHTML(CASE_W4D)), warp: "theme-emerald", noSprite: true, ringTilt: 0.3 },
+    { name: "Helion", px:50, py:28, r:30, planet: PLANETS.coral, label:"Media.co.uk", action: () => openLanding("Media.co.uk — Shopify Theme", caseStudyHTML(CASE_MEDIA), "case"), warp: "theme-magma", noSprite: true, ringTilt: -0.18 },
     { name: NAMES[4], px:22, py:22, r:40, planet: PLANETS.coral,  label:"QuotePilot", action: () => openLanding("QuotePilot AI", caseStudyHTML(CASE_QUOTE)), warp: "theme-magma", ringTilt: 0.18 },
     { name: NAMES[8], px:78, py:20, r:40, planet: PLANETS.violet, label:"ForgeQuest", action: () => openLanding("ForgeQuest AI", caseStudyHTML(CASE_FORGE)), warp: "theme-violet", ringTilt: -0.22 },
-    { name: NAMES[1], px:18, py:55, r:38, planet: PLANETS.aqua,   label:"StorIQ", action: () => openLanding("StorIQ Location SEO Builder", caseStudyHTML(CASE_STORIQ)), warp: "theme-cyan", ringTilt: 0.2 },
     { name: NAMES[7], px:82, py:55, r:38, planet: PLANETS.aqua,   label:"Will Tool", action: () => openLanding("Will Tool — Dynamic PDF", caseStudyHTML(CASE_B)), warp: "theme-cyan" },
     { name: NAMES[5], px:28, py:78, r:34, planet: PLANETS.mint,   label:"Elize's Canteen", action: () => openLanding("Elize's Canteen", caseStudyHTML(CASE_CANTEEN)), warp: "theme-emerald", ringTilt: -0.15 },
-    { name: NAMES[0], px:50, py:78, r:36, planet: PLANETS.amber,  label:"Farmily", action: () => openLanding("Farmily — Mobile Foundations", caseStudyHTML(CASE_D)), warp: "theme-magma", ringTilt: 0.12 },
-    { name: NAMES[6], px:72, py:78, r:34, planet: PLANETS.coral,  label:"Horror HUD", action: () => openLanding("Horror Mission HUD", caseStudyHTML(CASE_A)), warp: "theme-magma" },
-    { name: NAMES[9], px:50, py:62, r:32, planet: PLANETS.violet, label:"ARPG UI", action: () => openLanding("Hack & Slash ARPG UI", caseStudyHTML(CASE_C)), warp: "theme-violet", ringTilt: 0.25 },
-    { name: NAMES[2], px:50, py:92, r:34, planet: PLANETS.amber,  label:"← Back", action: () => setRoom(0), warp: "theme-magma", hideOnMobile: true },
+    { name: "Helixa", kind:"galaxy", px:50, py:72, r:36, planet: PLANETS.violet, label:"Milky Way", action: () => setRoom(2), warp: "theme-violet", noSprite: true },
+  ]},
+  { targets: [
+    { name:"Pellion", px:22, py:28, r:28, planet: PLANETS.aqua,   label:"Feedback",    noSprite:true, warp:"theme-cyan",    action: () => openLanding("Client Feedback Portal", caseStudyHTML(CASE_FEEDBACK), "case") },
+    { name:"Quorin",  px:50, py:24, r:28, planet: PLANETS.violet, label:"DDQ",         noSprite:true, warp:"theme-violet",  ringTilt: 0.2, action: () => openLanding("DDQ Consistency", caseStudyHTML(CASE_DDQ), "case") },
+    { name:"Bront",   px:78, py:30, r:28, planet: PLANETS.amber,  label:"Brand",       noSprite:true, warp:"theme-magma",   action: () => openLanding("Brand Design System", caseStudyHTML(CASE_BRAND), "case") },
+    { name:"Dawnis",  px:30, py:52, r:28, planet: PLANETS.coral,  label:"Dawnward",    noSprite:true, warp:"theme-magma",   action: () => openLanding("Dawnward Learning", caseStudyHTML(CASE_DAWN), "case") },
+    { name:"Stravos", px:62, py:48, r:28, planet: PLANETS.mint,   label:"Stride",      noSprite:true, warp:"theme-emerald", action: () => openLanding("Stride Rewards", caseStudyHTML(CASE_STRIDE), "case") },
+    { name:"Ovion",   px:84, py:58, r:28, planet: PLANETS.mint,   label:"Ovitoz",      noSprite:true, warp:"theme-emerald", ringTilt:-0.2, action: () => openLanding("Ovitoz Web Platform", caseStudyHTML(CASE_OVITOZ), "case") },
+    { name:"Mallor",  px:24, py:74, r:28, planet: PLANETS.aqua,   label:"Mall Pilot",  noSprite:true, warp:"theme-cyan",    action: () => openLanding("Mall Pilot", caseStudyHTML(CASE_MALL), "case") },
+    { name:"Lioran",  px:50, py:70, r:28, planet: PLANETS.violet, label:"Life Admin",  noSprite:true, warp:"theme-violet",  action: () => openLanding("Life Admin Copilot", caseStudyHTML(CASE_LIFE), "case") },
+    { name:"Sephar",  px:76, py:78, r:28, planet: PLANETS.amber,  label:"SEO",         noSprite:true, warp:"theme-magma",   action: () => openLanding("SEO Dashboard", caseStudyHTML(CASE_SEO), "case") },
+    { name:"Vela", kind:"galaxy", px:50, py:50, r:34, planet: PLANETS.aqua, label:"Andromeda", action: () => setRoom(3), warp: "theme-cyan", noSprite: true },
+    { name:"Aureole", kind:"galaxy", px:50, py:88, r:28, planet: PLANETS.amber, label:"← Solar System", action: () => setRoom(1), warp: "theme-magma", noSprite: true, hideOnMobile: true },
+  ]},
+  { targets: [
+    { name:"Purion",  px:22, py:26, r:28, planet: PLANETS.coral,  label:"PurgeDeck",   noSprite:true, warp:"theme-magma",   action: () => openLanding("PurgeDeck", caseStudyHTML(CASE_PURGE), "case") },
+    { name:"Poelis",  px:50, py:22, r:28, planet: PLANETS.coral,  label:"POE2",        noSprite:true, warp:"theme-magma",   action: () => openLanding("POE2 Progression Doctor", caseStudyHTML(CASE_POE), "case") },
+    { name:"Soulis",  px:78, py:28, r:28, planet: PLANETS.violet, label:"Soulbound",   noSprite:true, warp:"theme-violet",  ringTilt: 0.28, action: () => openLanding("Buried Alive Studios", caseStudyHTML(CASE_SOUL), "case") },
+    { name:"Studius", px:28, py:48, r:28, planet: PLANETS.aqua,   label:"UE5 Studies", noSprite:true, warp:"theme-cyan",    action: () => openLanding("UE5 Studies", caseStudyHTML(CASE_STUDIES), "case") },
+    { name:"Infernus",px:58, py:46, r:28, planet: PLANETS.amber,  label:"Inferno",     noSprite:true, warp:"theme-magma",   action: () => openLanding("Inferno — Retro FPS", caseStudyHTML(CASE_INFERNO), "case") },
+    { name:"Oathis",  px:82, py:52, r:28, planet: PLANETS.mint,   label:"Silent Oath", noSprite:true, warp:"theme-emerald", action: () => openLanding("Silent Oath & Blood Rift", caseStudyHTML(CASE_OATH), "case") },
+    { name:"Menyra",  px:22, py:70, r:28, planet: PLANETS.amber,  label:"Main Menu",   noSprite:true, warp:"theme-magma",   action: () => openLanding("UE5 Main Menu", caseStudyHTML(CASE_MENU), "case") },
+    { name:"Multi",   px:46, py:68, r:28, planet: PLANETS.aqua,   label:"Multiplayer", noSprite:true, warp:"theme-cyan",    ringTilt:-0.18, action: () => openLanding("UE5 Multiplayer Setup", caseStudyHTML(CASE_MP), "case") },
+    { name:"Forexis", px:70, py:74, r:28, planet: PLANETS.coral,  label:"Forex",       noSprite:true, warp:"theme-magma",   action: () => openLanding("Forex Assist", caseStudyHTML(CASE_FOREX), "case") },
+    { name: NAMES[0], px:36, py:36, r:32, planet: PLANETS.amber,  label:"Farmily", action: () => openLanding("Farmily — Mobile Foundations", caseStudyHTML(CASE_D)), warp: "theme-magma", ringTilt: 0.12 },
+    { name: NAMES[6], px:64, py:34, r:32, planet: PLANETS.coral,  label:"Horror HUD", action: () => openLanding("Horror Mission HUD", caseStudyHTML(CASE_A)), warp: "theme-magma" },
+    { name: NAMES[9], px:50, py:58, r:32, planet: PLANETS.violet, label:"ARPG UI", action: () => openLanding("Hack & Slash ARPG UI", caseStudyHTML(CASE_C)), warp: "theme-violet", ringTilt: 0.25 },
+    { name:"Lyra", kind:"galaxy", px:50, py:86, r:28, planet: PLANETS.violet, label:"← Milky Way", action: () => setRoom(2), warp: "theme-violet", noSprite: true, hideOnMobile: true },
   ]},
 ];
 let TARGETS = ROOMS[currentRoom].targets;
@@ -2243,7 +2982,152 @@ function visibleTargets(){
   return TARGETS.filter(t => !(mobile && t.hideOnMobile));
 }
 function targetPy(t){
+  if (typeof t._fitR === "number") return t.py;
   return (isMobileLayout() && typeof t.mobilePy === "number") ? t.mobilePy : t.py;
+}
+function targetRadius(t){
+  return (typeof t._fitR === "number") ? t._fitR : t.r;
+}
+
+// Organic scatter — planets drift all over the sky, not in columns.
+// Seeded so a refresh keeps the same sky; collision checks keep them on-screen.
+function layoutTargets(list, seed){
+  const w = width, h = height;
+  if (!w || !h || !list.length) return;
+  const mobile = isMobileLayout();
+  const items = list.filter(t => !(mobile && t.hideOnMobile));
+  const n = items.length;
+  if (!n) return;
+
+  const narrow = w < 720;
+  const short = h < 520;
+  const top = short ? 52 : (narrow ? 92 : Math.min(150, Math.max(100, h * 0.14)));
+  const bottom = short ? 12 : 20;
+  const side = narrow ? 12 : 28;
+  const availW = Math.max(60, w - side * 2);
+  const availH = Math.max(60, h - top - bottom);
+
+  // Budget radius from how much sky we have vs how many worlds
+  const areaPer = (availW * availH) / n;
+  const budget = Math.sqrt(areaPer) * 0.32;
+  let labelScale = 1;
+  if (budget < 58 || availW < 420) labelScale = 0.82;
+  if (budget < 44 || availW < 340 || short) labelScale = 0.7;
+  const labelH = 56 * labelScale;
+  let rBase = Math.max(14, Math.min(narrow ? 34 : 46, budget * 0.72, (availH / Math.ceil(Math.sqrt(n * 1.2))) * 0.28));
+
+  const rand = seededRand(seed);
+  const order = items.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--){
+    const j = Math.floor(rand() * (i + 1));
+    const swap = order[i]; order[i] = order[j]; order[j] = swap;
+  }
+
+  const placed = [];
+  const labelW = (t) => Math.min(
+    availW * 0.42,
+    Math.max((t.label || "").length, (t.name || "").length + 2) * 7.6 * labelScale + 12
+  );
+
+  const overlaps = (x, y, rr, lw) => {
+    const ly0 = y + rr + 3;
+    const ly1 = ly0 + labelH;
+    for (const p of placed){
+      if (Math.hypot(x - p.x, y - p.y) < rr + p.r + (narrow ? 10 : 18)) return true;
+      const ply0 = p.y + p.r + 3, ply1 = ply0 + labelH;
+      if (Math.abs(x - p.x) < (lw + p.lw) * 0.5 + 8 && ly0 < ply1 && ply0 < ly1) return true;
+    }
+    return false;
+  };
+
+  for (const idx of order){
+    const t = items[idx];
+    const sizeJitter = 0.62 + rand() * 0.48;
+    let rr = t.kind === "galaxy"
+      ? Math.max(15, Math.min(rBase * 0.9, 38))
+      : Math.max(14, rBase * sizeJitter);
+    const lw = labelW(t);
+    let placedOk = false;
+    let cx = w * 0.5, cy = h * 0.5;
+
+    // Try random sky spots — prefer loose scatter, tighten radius only if needed
+    for (let attempt = 0; attempt < 140; attempt++){
+      if (attempt === 50) rr = Math.max(14, rr * 0.88);
+      if (attempt === 90) rr = Math.max(14, rr * 0.85);
+      const padX = Math.max(side, lw * 0.5 + 4);
+      const minX = padX, maxX = w - padX;
+      const minY = top + rr + 2;
+      const maxY = h - bottom - labelH - 4;
+      if (maxX <= minX || maxY <= minY) break;
+      cx = minX + rand() * (maxX - minX);
+      cy = minY + rand() * (maxY - minY);
+      // Slight bias away from dead-center so the field feels uneven
+      if (n > 4 && attempt < 40){
+        const dx = (cx - w * 0.5) / w, dy = (cy - h * 0.5) / h;
+        if (dx * dx + dy * dy < 0.012) continue;
+      }
+      if (!overlaps(cx, cy, rr, lw)) { placedOk = true; break; }
+    }
+
+    if (!placedOk){
+      // Last resort: push into the emptiest corner of the remaining sky
+      let best = { x: w * 0.5, y: h * 0.5, d: -1 };
+      for (let gy = 0; gy < 8; gy++){
+        for (let gx = 0; gx < 8; gx++){
+          const padX = Math.max(side, lw * 0.5 + 4);
+          const x = padX + (w - padX * 2) * ((gx + 0.5) / 8);
+          const y = (top + rr) + (h - top - bottom - labelH - rr * 2) * ((gy + 0.5) / 8);
+          let d = Infinity;
+          for (const p of placed) d = Math.min(d, Math.hypot(x - p.x, y - p.y) - p.r - rr);
+          if (d > best.d) best = { x, y, d };
+        }
+      }
+      cx = best.x; cy = best.y;
+      rr = Math.max(14, rr * 0.8);
+    }
+
+    t.px = (cx / w) * 100;
+    t.py = (cy / h) * 100;
+    t._fitR = rr;
+    t._labelScale = labelScale;
+    placed.push({ x: cx, y: cy, r: rr, lw });
+  }
+
+  if (mobile){
+    list.forEach(t => {
+      if (!t.hideOnMobile) return;
+      t.px = 50;
+      t.py = 140;
+      t._fitR = 16;
+      t._labelScale = 1;
+    });
+  }
+}
+
+function parkStation(){
+  const list = ROOMS[0] && ROOMS[0].targets;
+  if (!list || !width || !height) return;
+  let best = { x: width * 0.5, y: height * 0.55, d: -1 };
+  for (let gy = 0.22; gy <= 0.82; gy += 0.08){
+    for (let gx = 0.14; gx <= 0.86; gx += 0.08){
+      const x = gx * width, y = gy * height;
+      let d = Infinity;
+      for (const t of list){
+        const px = (t.px / 100) * width, py = (t.py / 100) * height;
+        d = Math.min(d, Math.hypot(px - x, py - y) - targetRadius(t));
+      }
+      if (d > best.d) best = { x, y, d };
+    }
+  }
+  STATION.px = (best.x / width) * 100;
+  STATION.py = (best.y / height) * 100;
+}
+
+var skyReady = false;
+function layoutAllRooms(){
+  if (!skyReady || !width || !height) return;
+  ROOMS.forEach((room, i) => layoutTargets(room.targets, 77231 + i * 1301));
+  parkStation();
 }
 
 // ---------- image filename overrides (exact case) ----------
@@ -2357,6 +3241,8 @@ function drawAsteroidBelt(x, y, t){
   if (!t.beltPoints) return;
   // PERF: one path + one fill for the whole belt (was 130 separate fills/frame)
   uictx.save(); uictx.translate(x,y); uictx.rotate(t.beltTilt || 0);
+  const fit = targetRadius(t) / (t.r || 1);
+  if (fit !== 1) uictx.scale(fit, fit);
   uictx.globalAlpha = 0.6;
   uictx.fillStyle = "rgba(220,230,255,0.85)";
   uictx.beginPath();
@@ -2372,6 +3258,107 @@ function drawAsteroidBelt(x, y, t){
 
 // ========================== DRAWING ==========================
 let lastHoveredIndex = -1;
+function makeGalaxyTexture(seed){
+  const key = "g" + seed;
+  if (galaxyTexCache.has(key)) return galaxyTexCache.get(key);
+  const s = 360;
+  const c = document.createElement("canvas");
+  c.width = c.height = s;
+  const ctx = c.getContext("2d");
+  const rand = seededRand(seed);
+  ctx.save();
+  ctx.translate(s / 2, s / 2);
+  ctx.rotate(-0.5);
+  const disc = ctx.createRadialGradient(0, 0, 6, 0, 0, s * 0.48);
+  disc.addColorStop(0, "rgba(255,246,224,0.98)");
+  disc.addColorStop(0.1, "rgba(255,214,160,0.82)");
+  disc.addColorStop(0.26, "rgba(176,140,255,0.42)");
+  disc.addColorStop(0.5, "rgba(80,110,210,0.14)");
+  disc.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, s * 0.46, s * 0.17, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(12,8,24,0.34)";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, s * 0.38, s * 0.04, 0.08, 0, Math.PI * 2);
+  ctx.fill();
+  for (let arm = 0; arm < 2; arm++){
+    for (let i = 0; i < 560; i++){
+      const t = i / 560;
+      const ang = t * Math.PI * 3.5 + arm * Math.PI;
+      const rad = 12 + t * s * 0.42;
+      const x = Math.cos(ang) * rad + (rand() - 0.5) * (5 + t * 26);
+      const y = Math.sin(ang) * rad * 0.32 + (rand() - 0.5) * 8;
+      const a = (0.2 + rand() * 0.8) * (1 - t * 0.3);
+      ctx.fillStyle = rand() < 0.14 ? `rgba(255,220,170,${a})` : `rgba(220,230,255,${a})`;
+      const sz = rand() < 0.05 ? 2.4 : 1;
+      ctx.fillRect(x, y, sz, sz);
+    }
+  }
+  ctx.restore();
+  const core = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, 30);
+  core.addColorStop(0, "rgba(255,255,248,1)");
+  core.addColorStop(0.4, "rgba(255,228,186,0.9)");
+  core.addColorStop(1, "rgba(255,200,140,0)");
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(s / 2, s / 2, 30, 0, Math.PI * 2);
+  ctx.fill();
+  galaxyTexCache.set(key, c);
+  return c;
+}
+const galaxyTexCache = new Map();
+function drawGalaxy(x, y, r, t, now){
+  const tex = makeGalaxyTexture(t.name.split("").reduce((a,c)=>a+c.charCodeAt(0), 17));
+  const spin = now * 0.00005;
+  const size = r * 2.85;
+  uictx.save();
+  uictx.translate(x, y);
+  uictx.rotate(spin);
+  uictx.drawImage(tex, -size / 2, -size / 2, size, size);
+  uictx.restore();
+}
+
+let milkyBand = null, milkyBandKey = "";
+function drawMilkyBand(tone){
+  const key = width + "x" + height + ":" + tone;
+  if (!milkyBand || milkyBandKey !== key){
+    const c = document.createElement("canvas");
+    c.width = Math.max(2, width);
+    c.height = Math.max(2, height);
+    const x = c.getContext("2d");
+    const theme = tone === "andromeda"
+      ? { rot: 0.42, edge: "rgba(40,140,160,0.04)", mid: "rgba(80,200,220,0.09)", core: "rgba(210,245,255,0.15)", mid2: "rgba(90,140,255,0.08)", edge2: "rgba(40,80,160,0.03)" }
+      : { rot: -0.38, edge: "rgba(80,100,190,0.03)", mid: "rgba(160,140,255,0.08)", core: "rgba(255,236,200,0.16)", mid2: "rgba(140,120,230,0.08)", edge2: "rgba(70,90,170,0.03)" };
+    x.save();
+    x.translate(width / 2, height * 0.5);
+    x.rotate(theme.rot);
+    const band = Math.max(120, height * 0.55);
+    const g = x.createLinearGradient(0, -band, 0, band);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(0.32, theme.edge);
+    g.addColorStop(0.46, theme.mid);
+    g.addColorStop(0.5, theme.core);
+    g.addColorStop(0.54, theme.mid2);
+    g.addColorStop(0.68, theme.edge2);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.fillRect(-width, -band, width * 2, band * 2);
+    const rand = seededRand(tone === "andromeda" ? 8811 : 2026);
+    for (let i = 0; i < 420; i++){
+      const px = (rand() - 0.5) * width * 1.5;
+      const py = (rand() - 0.5) * height * 0.22;
+      x.fillStyle = `rgba(255,255,255,${0.1 + rand() * 0.55})`;
+      x.fillRect(px, py, rand() < 0.08 ? 2 : 1, 1);
+    }
+    x.restore();
+    milkyBand = c;
+    milkyBandKey = key;
+  }
+  uictx.drawImage(milkyBand, 0, 0);
+}
+
 function drawPlanetHalo(x, y, t, r, now){
   // cached radial-gradient sprite — no shadowBlur, one drawImage
   const pulse = 0.9 + Math.sin(now*0.0008 + r*0.03)*0.1;
@@ -2402,14 +3389,18 @@ function jitterFor(t){
 }
 
 function drawTargetPlanet(x,y,t, hovered, now){
-  const r = t.r;
+  const r = targetRadius(t);
   drawPlanetHalo(x,y,t,r,now);
   const j = jitterFor(t);
   const px = x + j.x, py = y + j.y;
 
-  if (t.tex) uictx.drawImage(t.tex, px - r, py - r, r * 2, r * 2);
+  if (t.kind === "galaxy") {
+    drawGalaxy(px, py, r, t, now);
+  } else if (t.tex) {
+    uictx.drawImage(t.tex, px - r, py - r, r * 2, r * 2);
+  }
 
-  if (t.planet.ring){
+  if (t.kind !== "galaxy" && t.planet.ring){
     uictx.save();
     uictx.translate(px, py);
     uictx.rotate(typeof t.ringTilt === "number" ? t.ringTilt : -0.22);
@@ -2435,7 +3426,7 @@ function drawTargetPlanet(x,y,t, hovered, now){
   }
 
   if (t.beltPoints) drawAsteroidBelt(px, py, t);
-  drawPlanetSparkle(px,py,r,now);
+  if (t.kind !== "galaxy") drawPlanetSparkle(px,py,r,now);
 
   if (hovered){
     const glowPulse = 0.85 + Math.sin(now * 0.003) * 0.15;
@@ -2449,7 +3440,8 @@ function drawTargetPlanet(x,y,t, hovered, now){
   // Planet labels — pre-rendered sprite, one drawImage per frame
   ensureLabelSprite(t);
   const ls = t._labelSprite;
-  uictx.drawImage(ls.canvas, px - ls.w / 2, py + r + 6, ls.w, ls.h);
+  const s = t._labelScale || 1;
+  uictx.drawImage(ls.canvas, px - (ls.w * s) / 2, py + r + 4, ls.w * s, ls.h * s);
 }
 
 // === Decorative Space Station (procedural Star Wars / Trek vibe) ============
@@ -2464,6 +3456,8 @@ const STATION = {
   r: 28, rot: 0, rotSpeed: 0.0022, pulse: 0, ringRot: 0,
   ...STATION_CFG
 };
+skyReady = true;
+layoutAllRooms();
 
 function drawStation(){
   const x = toPx(STATION.px, width);
@@ -2712,11 +3706,12 @@ function drawTargets(){
     if (isMobileLayout() && t.hideOnMobile) return;
     const x = toPx(t.px, width);
     const y = toPx(targetPy(t), height);
-    const r = t.r;
+    const r = targetRadius(t);
     let hovered = false;
     if (!warping && !ship.moving){
-      const dist = Math.hypot(mouseX - x, mouseY - y);
-      hovered = dist <= r + 6;
+      const w = screenToWorld(mouseX, mouseY);
+      const dist = Math.hypot(w.x - x, w.y - y);
+      hovered = dist <= ((t.kind === "galaxy") ? r * 1.25 : r) + 14;
       if (hovered) hoveredIdx = i;
     }
     drawTargetPlanet(x, y, t, hovered, now);
@@ -2731,6 +3726,8 @@ function drawTargets(){
 }
 function drawUI(){
   uictx.clearRect(0,0,width,height);
+  if (currentRoom === 2) drawMilkyBand("milky");
+  else if (currentRoom === 3) drawMilkyBand("andromeda");
   uictx.save();
   uictx.translate(width/2, height/2);
   uictx.scale(cam.scale, cam.scale);
@@ -2934,6 +3931,9 @@ function openLanding(title, html, kind){
       openLanding(cs.title, caseStudyHTML(cs), "case");
     });
   });
+  landing.querySelectorAll("[data-open-arcade]").forEach(btn => {
+    btn.addEventListener("click", () => openArcadePanel());
+  });
 }
 
 function maybeShowCompass(){
@@ -2959,10 +3959,28 @@ function maybeShowCompass(){
 
 // ========================== INPUT ==========================
 // Mouse move → coalesced into RAF via setting targets only
+// Coords are CSS pixels relative to the UI canvas (not raw clientX/Y).
 let _pendingMouse = null;
 function noteInput(){ lastInputAt = performance.now(); autopilotLock = false; }
+function canvasPointFromClient(clientX, clientY){
+  const r = ui.getBoundingClientRect();
+  const sx = (r.width > 0) ? (width / r.width) : 1;
+  const sy = (r.height > 0) ? (height / r.height) : 1;
+  return {
+    x: (clientX - r.left) * sx,
+    y: (clientY - r.top) * sy
+  };
+}
+/** Inverse of drawUI camera transform so hit-tests match drawn planets. */
+function screenToWorld(sx, sy){
+  const inv = 1 / (cam.scale || 1);
+  return {
+    x: (sx - width / 2) * inv + width / 2 + cam.x,
+    y: (sy - height / 2) * inv + height / 2 + cam.y
+  };
+}
 document.addEventListener("mousemove", (e) => {
-  _pendingMouse = { x: e.clientX, y: e.clientY };
+  _pendingMouse = canvasPointFromClient(e.clientX, e.clientY);
   noteInput();
 }, { passive: true });
 
@@ -2981,11 +3999,12 @@ function engageTarget(t){
 
 ui.addEventListener("click", (e) => {
   if (cam.active || cam.arriving || ship.moving) return;
-  const r = ui.getBoundingClientRect();
-  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const p = canvasPointFromClient(e.clientX, e.clientY);
+  const w = screenToWorld(p.x, p.y);
   for (const t of visibleTargets()) {
-    const tx = toPx(t.px, width), ty = toPx(targetPy(t), height), rr = t.r;
-    if (Math.hypot(x - tx, y - ty) <= rr) { engageTarget(t); return; }
+    const tx = toPx(t.px, width), ty = toPx(targetPy(t), height);
+    const rr = ((t.kind === "galaxy") ? targetRadius(t) * 1.25 : targetRadius(t)) + 14;
+    if (Math.hypot(w.x - tx, w.y - ty) <= rr) { engageTarget(t); return; }
   }
   noteInput();
 }, { passive: true });
@@ -3020,16 +4039,19 @@ function buildQuickNav(){
   const bar = document.createElement("div");
   bar.className = "quick-nav__bar";
 
-  // Mobile back arrow — shown in Solar System (room 1) instead of the Back planet
-  if (currentRoom > 0) {
+  const makeBack = (extraClass) => {
     const back = document.createElement("button");
     back.type = "button";
-    back.className = "quick-nav__back";
-    back.setAttribute("aria-label", "Back to home");
+    back.className = "quick-nav__back " + extraClass;
+    back.setAttribute("aria-label", currentRoom === 1 ? "Back to home" : currentRoom === 2 ? "Back to the solar system" : "Back to the Milky Way");
+    back.title = currentRoom === 1 ? "Home" : currentRoom === 2 ? "Solar System" : "Milky Way";
     back.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 5.3a1 1 0 0 1 0 1.4L9.4 12l5.3 5.3a1 1 0 1 1-1.4 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.4 0z"/></svg>`;
-    back.addEventListener("click", () => { noteInput(); setNavOpen(false); setRoom(0); });
-    bar.appendChild(back);
-  }
+    back.addEventListener("click", () => { noteInput(); setNavOpen(false); setRoom(currentRoom - 1); });
+    return back;
+  };
+
+  // Mobile: chevron beside Menu. Desktop: chevron first inside the pill (CSS swaps which shows).
+  if (currentRoom > 0) bar.appendChild(makeBack("quick-nav__back--bar"));
 
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -3042,6 +4064,7 @@ function buildQuickNav(){
 
   const list = document.createElement("div");
   list.className = "quick-nav__list";
+  if (currentRoom > 0) list.appendChild(makeBack("quick-nav__back--inline"));
   visibleTargets().forEach(t => {
     const b = document.createElement("button");
     b.type = "button";
