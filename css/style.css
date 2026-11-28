@@ -1,6 +1,6 @@
 @charset "UTF-8";
 /* ==========================================================================
-   Raymond van der Walt — Interactive Portfolio
+   Raymond van der Walt - Interactive Portfolio
    Design system: deep-space navy · starlight gold · signal cyan
    Type: Space Grotesk (display) · Inter (text)
    ========================================================================== */
@@ -88,7 +88,7 @@ a:focus-visible,
 }
 
 /* ---- Star Jedi display font (title only) ----
-   Prefer Starjout.ttf — Firefox rejects the broken starboba outline file. */
+   Prefer Starjout.ttf - Firefox rejects the broken starboba outline file. */
 @font-face{
   font-family:"StarJediOutline";
   src:
@@ -120,6 +120,12 @@ a:focus-visible,
   z-index:0;
   pointer-events:none;
   background:radial-gradient(1200px 800px at 20% 15%,#0a0b12 0,#06070d 60%,#000 100%);
+  /* the jump "punches in": the whole sky surges toward the viewer, then eases back */
+  transition:transform .75s cubic-bezier(.16,.84,.3,1);
+}
+.bg-canvas.is-warping{transform:scale(1.1);will-change:transform}
+@media (prefers-reduced-motion:reduce){
+  .bg-canvas,.bg-canvas.is-warping{transition:none;transform:none}
 }
 
 /* ---------- Intro / crawl ---------- */
@@ -132,15 +138,12 @@ a:focus-visible,
   padding-left:max(16px, env(safe-area-inset-left, 0px));
   padding-right:max(16px, env(safe-area-inset-right, 0px));
 }
-.crawl-wrapper::before,
-.crawl-wrapper::after{
-  content:"";
-  position:absolute;left:0;right:0;height:12vh;pointer-events:none;z-index:1;
-}
-.crawl-wrapper::before{top:0;background:linear-gradient(var(--bg-deep), transparent)}
-.crawl-wrapper::after{bottom:88px;background:linear-gradient(transparent, var(--bg-deep)); height:18vh}
-
+/* The intro text dissolves into the starfield at the top and bottom of its
+   scroll area (a mask on the text itself). There are no dark bars over the
+   sky, so there is no seam above the button and the stars run edge to edge. */
 .crawl-scroll{
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 13vh, #000 calc(100% - 17vh), transparent 100%);
+          mask-image:linear-gradient(to bottom, transparent 0, #000 13vh, #000 calc(100% - 17vh), transparent 100%);
   position:relative;z-index:2;
   min-height:0;
   overflow-x:hidden;
@@ -154,7 +157,7 @@ a:focus-visible,
     16px
     28px;
   perspective:360px;
-  /* invisible scrollbar — still scrollable, just no visual chrome */
+  /* invisible scrollbar - still scrollable, just no visual chrome */
   scrollbar-width:none;
   -ms-overflow-style:none;
 }
@@ -224,7 +227,6 @@ a:focus-visible,
 
 @media (max-width:520px){
   .crawl{padding-inline:clamp(20px,6vw,28px); padding-top:8vh}
-  .crawl-wrapper::after{bottom:96px}
 }
 
 /* Reduced motion / reading mode = static, scrollable story */
@@ -242,8 +244,8 @@ a:focus-visible,
   margin-inline:auto;
   padding:
     10px 16px
-    max(16px, env(safe-area-inset-bottom, 0px));
-  background:linear-gradient(180deg, transparent, rgba(4,5,11,.88) 28%, rgba(4,5,11,.96));
+    max(18px, env(safe-area-inset-bottom, 0px));
+  /* no backing panel: the button floats on the open sky */
 }
 @media (max-width:420px){
   .intro-cta{width:min(100%,360px)}
@@ -282,9 +284,11 @@ a:focus-visible,
 .warp{
   position:fixed;inset:0;z-index:4;
   background:
+    /* tunnel vision: the edges fall away so the light ahead pulls the eye in */
+    radial-gradient(circle at 50% 50%, transparent 32%, rgba(0,0,8,.58) 100%),
     radial-gradient(1200px 800px at 50% 50%, var(--warp-tint-1) 0%, transparent 65%),
     radial-gradient(900px 600px at 20% 15%, var(--warp-tint-2) 0%, transparent 60%),
-    rgba(0,0,0,.2);
+    rgba(0,0,0,.12);
   pointer-events:none;
   opacity:0;transition:opacity .25s ease;
 }
@@ -316,6 +320,15 @@ a:focus-visible,
   will-change:transform;
 }
 .ship3d-canvas{
+  position:absolute;inset:0;width:100%;height:100%;
+  z-index:1;
+  display:block;
+  pointer-events:none;
+  background:transparent;
+}
+/* WebGL worlds (planets, galaxies, sun). Same z-index as the ship but later
+   in the DOM, so it paints above the ship and below the label canvas. */
+.gfx-canvas{
   position:absolute;inset:0;width:100%;height:100%;
   z-index:1;
   display:block;
@@ -367,7 +380,7 @@ a:focus-visible,
   display:none; /* shown on small screens via media query below */
   align-items:center;gap:8px;
   appearance:none;border:0;cursor:pointer;
-  /* PERF: no backdrop-filter — blurring the animating canvas underneath
+  /* PERF: no backdrop-filter - blurring the animating canvas underneath
      forces a GPU re-blur every frame */
   background:rgba(8,11,20,.9);
   border:1px solid var(--line-strong);
@@ -588,7 +601,7 @@ a:focus-visible,
   color:var(--ink-soft);line-height:1.65;
 }
 
-/* Landing title — subtle hologram, no strobe */
+/* Landing title - subtle hologram, no strobe */
 .holographic,
 #landing-title{
   color:#eaf8ff;
@@ -630,7 +643,7 @@ a:focus-visible,
 #landing .landing__panel{scrollbar-color:#26324f transparent;scrollbar-width:thin}
 
 /* ==========================================================================
-   ABOUT — professional layout
+   ABOUT - professional layout
    ========================================================================== */
 .about--professional{display:grid;gap:22px}
 
@@ -671,7 +684,7 @@ a:focus-visible,
   align-items:start;
 }
 
-/* Left column — portrait + bio */
+/* Left column - portrait + bio */
 .about__left-column{display:grid;gap:16px;align-content:start}
 .about__profile-image{
   margin:0;
@@ -716,7 +729,7 @@ a:focus-visible,
 .highlight,.highlight-cyan{color:var(--cyan);font-weight:600;text-shadow:none}
 .highlight-orange{color:var(--gold);text-shadow:none}
 
-/* Right column — details */
+/* Right column - details */
 .about__right-column{display:grid;gap:18px;align-content:start}
 .about__details-grid{display:grid;gap:18px}
 .about__detail-section{
@@ -1644,7 +1657,7 @@ button.link-btn{
 .arcade__controls-mobile{display:none}
 .arcade__stage{position:relative}
 
-/* "flip the phone" hint — only on touch devices held in portrait */
+/* "flip the phone" hint - only on touch devices held in portrait */
 .arcade__rotate{
   display:none;
   align-items:center;justify-content:center;gap:8px;
@@ -1689,6 +1702,7 @@ button.link-btn{
 .arcade__actions,
 .arcade__weapons,
 .arcade__btn--map,
+.arcade__btn--fs,
 .arcade__btn--music{pointer-events:auto}
 .arcade__stick{
   position:absolute;left:10px;bottom:10px;
@@ -1716,7 +1730,7 @@ button.link-btn{
   bottom:-18px;font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;
   color:rgba(234,248,255,.75);white-space:nowrap;pointer-events:none;
 }
-/* Aim pad stays mid-right — clear of top weapons and bottom fire */
+/* Aim pad stays mid-right - clear of top weapons and bottom fire */
 .arcade__look{
   position:absolute;right:10px;bottom:78px;
   width:38%;max-width:160px;height:96px;
@@ -1727,7 +1741,7 @@ button.link-btn{
   z-index:2;
 }
 .arcade__look-label{bottom:8px}
-/* Map — top-left, compact */
+/* Map - top-left, compact */
 .arcade__btn--map{
   position:absolute;left:8px;top:8px;
   z-index:5;
@@ -1737,7 +1751,7 @@ button.link-btn{
   border-radius:10px;
   background:rgba(12,18,32,.78);
 }
-/* Music mute — top-right, clear of weapons */
+/* Music mute - top-right, clear of weapons */
 .arcade__btn--music{
   position:absolute;right:8px;top:8px;
   z-index:5;
@@ -1752,7 +1766,7 @@ button.link-btn{
   color:#8d99b8;
   opacity:.75;
 }
-/* Weapons 1–6 — top row, above aim pad so they stay tappable */
+/* Weapons 1-6 - top row, above aim pad so they stay tappable */
 .arcade__weapons{
   position:absolute;left:50%;top:8px;
   transform:translateX(-50%);
@@ -1779,8 +1793,34 @@ button.link-btn{
   touch-action:manipulation;
   box-shadow:0 6px 16px rgba(0,0,0,.28);
 }
-.arcade__btn--fs{min-width:44px}
+/* Fullscreen - under Map, where neither thumb rests during a fight */
+.arcade__btn--fs{
+  position:absolute;left:8px;top:58px;
+  z-index:5;
+  min-width:44px;min-height:32px;
+  width:44px;padding:0;
+  font-size:.95rem;
+  border-radius:10px;
+  background:rgba(12,18,32,.78);
+}
+/* Dash and alt-fire sit beside Fire, under the right thumb */
+.arcade__btn--dash,
+.arcade__btn--alt{
+  min-width:50px;min-height:48px;padding:0 6px;
+  font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;
+}
+.arcade__btn--dash{
+  background:rgba(14,34,54,.82);
+  border-color:rgba(138,216,255,.55);
+  color:#bfe9ff;
+}
+.arcade__btn--alt{
+  background:rgba(48,36,10,.82);
+  border-color:rgba(255,215,94,.55);
+  color:#ffe9a8;
+}
 .arcade__btn--fire{
+  touch-action:none; /* a drag that starts on Fire aims, it must not scroll the page */
   min-width:96px;min-height:56px;
   background:linear-gradient(180deg,#ff8a7a,#e24b3b);
   border-color:rgba(255,180,160,.55);
@@ -1789,7 +1829,7 @@ button.link-btn{
 }
 .arcade__btn:active{transform:scale(.96)}
 /* Touch overlay only when primary pointer is coarse (phones/tablets).
-   Hybrid PCs with a mouse report pointer:fine — keep mouse free for the canvas. */
+   Hybrid PCs with a mouse report pointer:fine - keep mouse free for the canvas. */
 @media (pointer:coarse) and (hover:none){
   .arcade__touch{display:block}
   .arcade__controls-mobile{display:inline}
@@ -1821,6 +1861,9 @@ button.link-btn{
   .arcade__stick{left:8px;bottom:8px;width:100px;height:100px}
   .arcade__stick-knob{width:38px;height:38px}
   .arcade__btn--fire{min-height:50px;min-width:88px}
+  .arcade__btn--dash,
+  .arcade__btn--alt{min-height:46px;min-width:48px}
+  .arcade__btn--fs{left:6px;top:40px;min-height:28px;min-width:40px;width:40px}
 }
 /* Never show touch chrome on fine-pointer desktops, even if the window is narrow */
 @media (pointer:fine){
@@ -1833,7 +1876,19 @@ button.link-btn{
   .arcade__stick-knob{width:40px;height:40px}
   .arcade__look{width:40%;height:90px;bottom:72px}
   .arcade__weapons .arcade__btn{min-width:32px;min-height:32px;width:32px;height:32px;font-size:.75rem}
-  .arcade__btn--fire{min-height:52px}
+  .arcade__btn--fire{min-height:52px;min-width:84px}
+  .arcade__btn--map{min-width:36px;padding:0 4px;font-size:.58rem;letter-spacing:0}
+  .arcade__actions{gap:6px}
+  .arcade__btn--dash,
+  .arcade__btn--alt{min-width:42px;min-height:44px;padding:0 4px;font-size:.62rem}
+}
+/* Very narrow phones held upright: shrink the stick and buttons so nothing overlaps */
+@media (max-width:380px){
+  .arcade__stick{width:92px;height:92px}
+  .arcade__stick-knob{width:36px;height:36px}
+  .arcade__btn--fire{min-width:72px}
+  .arcade__btn--dash,
+  .arcade__btn--alt{min-width:40px}
 }
 
 /* ==========================================================================

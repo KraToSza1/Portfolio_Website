@@ -119,6 +119,19 @@ function playShootSfx() {
 // ========================== CONFIG / STATE ==========================
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// WebGL worlds layer (js/gfx.js). True while planets/sun are drawn there;
+// flips to false if WebGL is unavailable or the context is lost, in which
+// case everything below falls back to the original 2D canvas renderer.
+let gfxMode = !!(window.GFX && window.GFX.ok);
+let gfxFrame = false;     // did GFX.begin() succeed for the frame being drawn?
+let gfxHoverA = 0.15;     // per-frame hover easing factor (time-based)
+
+// How much animation time this frame covers, in units of one 60 Hz frame
+// (1.0 = 16.67 ms). Anything that moves "a bit per frame" multiplies its step
+// by this, so it covers the same distance per SECOND at 30, 60, 120 or 144 fps.
+// Set once per frame in loop(); capped so a tab switch can't cause a jump.
+let frameK = 1;
+
 const CONFIG = {
   STARS: {
     COUNT: 420,
@@ -255,10 +268,38 @@ function sizeCanvas(c) {
   return { w: vw, h: vh };
 }
 
-function rebuildBgGradient() {
-  // PERF: bake the base gradient AND the nebula into ONE cached canvas at
-  // DEVICE resolution — per-frame background cost becomes a single 1:1 blit
-  // (a CSS-px cache would be re-filtered/upscaled every frame on HiDPI)
+// ----- Sky: nebula + star field, baked ONCE per viewport size (js/gfx.js) -----
+// The bake is SKY_PAD px larger than the viewport on every side so it can
+// slide a few pixels with the pointer (parallax) and still be a 1:1 blit.
+const SKY_PAD = 18;
+const SKY_SUN = { u: 0.85, v: 0.15 };   // where the sun sits (0-1 of the viewport)
+let skyW = 0, skyH = 0, skyDpr = 0;     // viewport the current bake was made for
+let skyPadded = false, skyTimer = 0;
+let skyOx = 0, skyOy = 0;               // parallax offset, CSS px
+
+function rebuildBgGradient(force) {
+  if (bgGradient && skyW === bgW && skyH === bgH && skyDpr === dpr) return;
+  // During a live resize keep stretching the old bake; re-bake once it settles
+  if (bgGradient && !force) {
+    clearTimeout(skyTimer);
+    skyTimer = setTimeout(() => rebuildBgGradient(true), 220);
+    return;
+  }
+  skyW = bgW; skyH = bgH; skyDpr = dpr;
+
+  if (window.GFX && typeof GFX.bakeSky === "function") {
+    try {
+      bgGradient = GFX.bakeSky(bgW, bgH, dpr, SKY_PAD, SKY_SUN.u, SKY_SUN.v);
+      skyPadded = true;
+      return;
+    } catch (e) {
+      console.warn("[sky] bake failed - using the flat gradient", e);
+    }
+  }
+  skyPadded = false;
+
+  // Fallback (gfx.js missing): bake the base gradient AND a soft nebula into
+  // ONE cached canvas at DEVICE resolution - a single 1:1 blit per frame
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(bgW * dpr));
   c.height = Math.max(1, Math.round(bgH * dpr));
@@ -292,6 +333,7 @@ function resizeAll() {
   bgW = a.w; bgH = a.h;
   width = b.w; height = b.h;
   rebuildBgGradient();
+  if (window.GFX && GFX.resize) GFX.resize(width, height, dpr);
 
   placeShipAt(ship.x || (width/2),
               ship.y || (height*0.86),
@@ -312,38 +354,132 @@ try {
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", onResize, { passive:true });
 } catch { /* some browsers don't support this exact query */ }
 
-// ========================== WARP FX (built from scratch) ==========================
-// Self-contained hyperspace effect. Design goals:
-//  - runs on ANY canvas-capable browser: no Path2D, no exotic APIs,
-//    zero allocations in the hot loop (no GC hitches)
-//  - constant cost: exactly 3 batched strokes + 1 glow blit per frame,
-//    regardless of star count or warp speed
-//  - time-based motion (identical feel at 30fps or 144fps)
-//  - perspective model: particles accelerate outward from a vanishing
-//    point, streak length grows with speed and distance (like real
-//    light-speed footage), depth sold via 3 brightness/width layers
+// ========================== WARP FX ==========================
+// The hyperspace jump, drawn on the background canvas (behind the ship and
+// the planets). Four things are layered, all additive:
+//   1. a glow at the vanishing point
+//   2. tunnel walls: one pre-drawn texture of light rays, blitted 2-3 times
+//      per frame while it zooms outward in a loop
+//   3. star streaks: each one is a small pre-drawn sprite (colour tail,
+//      white-hot head, a faint blue/red split across its width) placed with
+//      a rotation, so no per-streak gradients or strokes are created
+//   4. the jump itself: a flash and a shock ring when the speed kicks in
+// Everything is time-based (same feel at 30 or 144 fps) and nothing is
+// allocated in the hot loop. Sprites are cached per theme tint.
 const WarpFX = (function () {
+  // depth layers: far = thin, faint, slow ... near = thick, bright, fast
   const LAYERS = [
-    { w: 1.0, a: 0.20, sp: 0.55 },  // far: thin + faint + slow
-    { w: 1.9, a: 0.32, sp: 0.85 },  // mid
-    { w: 3.0, a: 0.46, sp: 1.25 }   // near: thick + bright + fast
+    { w: 1.5, a: 0.50, sp: 0.55 },
+    { w: 2.6, a: 0.72, sp: 0.85 },
+    { w: 4.2, a: 0.95, sp: 1.25 }
   ];
-  const COUNT = 216; // divisible by 3 layers
+  const COUNT = 240; // divisible by 3 layers
   const parts = [];
   function seed() {
     parts.length = 0;
     for (let i = 0; i < COUNT; i++) {
+      const ang = Math.random() * Math.PI * 2;
       parts.push({
-        ang: Math.random() * Math.PI * 2,
-        dist: 0.05 + Math.pow(Math.random(), 0.6) // 0..1 normalized radius
+        ca: Math.cos(ang), sa: Math.sin(ang),
+        dist: 0.05 + Math.pow(Math.random(), 0.6), // 0..1 normalized radius
+        v: 0.75 + Math.random() * 0.5              // personal speed, so streaks overtake
       });
     }
   }
   seed();
 
+  const streakCache = new Map();
+  function streakSprite(tint) {
+    const key = tint[0] + "," + tint[1] + "," + tint[2];
+    let c = streakCache.get(key);
+    if (c) return c;
+    const W = 256, H = 24;
+    c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d");
+    // along the streak: transparent tail -> theme colour -> white-hot head
+    const body = x.createLinearGradient(0, 0, W, 0);
+    body.addColorStop(0,    "rgba(" + key + ",0)");
+    body.addColorStop(0.55, "rgba(" + key + ",0.55)");
+    body.addColorStop(0.92, "rgba(255,255,255,0.95)");
+    body.addColorStop(1,    "rgba(255,255,255,1)");
+    x.fillStyle = body;
+    x.fillRect(0, 0, W, H);
+    // a slight prism split across the width (blue one side, red the other)
+    x.globalCompositeOperation = "lighter";
+    const blue = x.createLinearGradient(0, 0, W, 0);
+    blue.addColorStop(0, "rgba(70,150,255,0)");
+    blue.addColorStop(1, "rgba(70,150,255,0.45)");
+    x.fillStyle = blue;
+    x.fillRect(0, 0, W, H * 0.42);
+    const red = x.createLinearGradient(0, 0, W, 0);
+    red.addColorStop(0, "rgba(255,90,120,0)");
+    red.addColorStop(1, "rgba(255,90,120,0.40)");
+    x.fillStyle = red;
+    x.fillRect(0, H * 0.58, W, H * 0.42);
+    // soft edges, so thick near-streaks read as light rather than bars
+    x.globalCompositeOperation = "destination-in";
+    const soft = x.createLinearGradient(0, 0, 0, H);
+    soft.addColorStop(0,   "rgba(0,0,0,0)");
+    soft.addColorStop(0.5, "rgba(0,0,0,1)");
+    soft.addColorStop(1,   "rgba(0,0,0,0)");
+    x.fillStyle = soft;
+    x.fillRect(0, 0, W, H);
+    streakCache.set(key, c);
+    return c;
+  }
+
+  const tunnelCache = new Map();
+  function tunnelSprite(tint) {
+    const key = tint[0] + "," + tint[1] + "," + tint[2];
+    let c = tunnelCache.get(key);
+    if (c) return c;
+    const S = 512, h = S / 2;
+    c = document.createElement("canvas");
+    c.width = c.height = S;
+    const x = c.getContext("2d");
+    x.translate(h, h);
+    x.lineCap = "round";
+    let sd = 20261128;                                  // fixed seed: same tunnel every time
+    const rnd = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < 190; i++) {
+      const ang = rnd() * Math.PI * 2;
+      const r0 = h * (0.10 + rnd() * 0.45);
+      const r1 = Math.min(h * 0.98, r0 + h * (0.12 + rnd() * 0.5));
+      const al = (0.05 + rnd() * 0.22).toFixed(3);
+      x.strokeStyle = rnd() < 0.3 ? "rgba(255,255,255," + al + ")" : "rgba(" + key + "," + al + ")";
+      x.lineWidth = 0.6 + rnd() * rnd() * 5;
+      x.beginPath();
+      x.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
+      x.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+      x.stroke();
+    }
+    // fade toward the middle and the rim so the zooming copies blend seamlessly
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    const m = x.createRadialGradient(h, h, 0, h, h, h);
+    m.addColorStop(0,    "rgba(0,0,0,0)");
+    m.addColorStop(0.16, "rgba(0,0,0,0)");
+    m.addColorStop(0.45, "rgba(0,0,0,1)");
+    m.addColorStop(0.80, "rgba(0,0,0,0.85)");
+    m.addColorStop(1,    "rgba(0,0,0,0)");
+    x.globalCompositeOperation = "destination-in";
+    x.fillStyle = m;
+    x.fillRect(0, 0, S, S);
+    tunnelCache.set(key, c);
+    return c;
+  }
+
+  let phase = 0, lastK = 0, ringT = 1, flash = 0;
+
   function render(ctx, cx, cy, maxR, intensity, dt, tint) {
     const k = Math.max(0, Math.min(1, intensity));
-    if (k <= 0.01) return;
+    if (k <= 0.01) { lastK = k; return; }
+    const step = Math.min(100, dt);
+    const dtn = step / 16.7; // time-normalized step
+
+    // the jump: crossing into high speed fires a flash and a shock ring
+    if (lastK < 0.6 && k >= 0.6) { ringT = 0; flash = 1; }
+    lastK = k;
 
     // vanishing-point glow (cached sprite, grows with speed)
     const glow = getWarpGlow();
@@ -352,39 +488,93 @@ const WarpFX = (function () {
     ctx.drawImage(glow, cx - gr, cy - gr, gr * 2, gr * 2);
     ctx.globalAlpha = 1;
 
-    if (reduceMotion) return; // glow only — no rushing streaks
+    if (reduceMotion) return; // glow only, nothing rushing at the viewer
 
-    const dtn = Math.min(3, dt / 16.7); // time-normalized step
     ctx.save();
     ctx.globalCompositeOperation = "lighter"; // overlaps build a bright core
-    ctx.lineCap = "round";
 
+    // ---- tunnel walls: the ray texture zooming outward in a loop ----
+    const tun = tunnelSprite(tint);
+    phase = (phase + step * (0.00035 + 0.0011 * k)) % 1;
+    const copies = LOW_END ? 2 : 3;
+    const tk = k * k;                         // mostly a full-warp effect
+    for (let i = 0; i < copies; i++) {
+      const ph = (phase + i / copies) % 1;
+      const al = Math.sin(ph * Math.PI) * 0.55 * tk;
+      if (al < 0.01) continue;
+      const half = (0.45 + ph * 2.6) * maxR;
+      const rot = i * 2.1 + ph * 0.25;
+      const c = Math.cos(rot) * dpr, sn = Math.sin(rot) * dpr;
+      ctx.setTransform(c, sn, -sn, c, cx * dpr, cy * dpr);
+      ctx.globalAlpha = al;
+      ctx.drawImage(tun, -half, -half, half * 2, half * 2);
+    }
+
+    // ---- star streaks ----
+    const spr = streakSprite(tint);
     for (let L = 0; L < 3; L++) {
       const lay = LAYERS[L];
-      ctx.strokeStyle = "rgba(" + tint[0] + "," + tint[1] + "," + tint[2] + "," +
-                        (lay.a * (0.3 + 0.7 * k)).toFixed(3) + ")";
-      ctx.lineWidth = lay.w * (0.5 + 1.7 * k);
-      ctx.beginPath();
+      const baseA = lay.a * (0.25 + 0.75 * k);
+      const baseW = lay.w * (0.6 + 1.7 * k);
       for (let i = L; i < COUNT; i += 3) {
         const p = parts[i];
         // perspective: speed scales with distance from the vanishing point
-        p.dist += (0.0025 + p.dist * 0.065 * lay.sp * k) * dtn;
-        if (p.dist > 1.08) {           // recycle in place — no allocation
+        p.dist += (0.0025 + p.dist * 0.065 * lay.sp * p.v * k) * dtn;
+        if (p.dist > 1.1) {                   // recycle in place, no allocation
           p.dist = 0.03 + Math.random() * 0.14;
-          p.ang = Math.random() * Math.PI * 2;
+          const ang = Math.random() * Math.PI * 2;
+          p.ca = Math.cos(ang); p.sa = Math.sin(ang);
         }
-        const streak = Math.min(0.34, 0.015 + p.dist * 0.38 * k);
-        const d1 = Math.max(0.004, p.dist - streak);
-        const ca = Math.cos(p.ang), sa = Math.sin(p.ang);
-        ctx.moveTo(cx + ca * p.dist * maxR, cy + sa * p.dist * maxR);
-        ctx.lineTo(cx + ca * d1 * maxR, cy + sa * d1 * maxR);
+        const len = Math.min(0.36, 0.012 + p.dist * 0.40 * k) * maxR;
+        const w = baseW * (0.45 + p.dist);    // wider as it nears the edge
+        const hx = cx + p.ca * p.dist * maxR, hy = cy + p.sa * p.dist * maxR;
+        // x axis of the sprite = the streak's travel direction, head at the origin
+        ctx.setTransform(p.ca * dpr, p.sa * dpr, -p.sa * dpr, p.ca * dpr, hx * dpr, hy * dpr);
+        ctx.globalAlpha = baseA * Math.min(1, p.dist * 6); // fade in out of the core
+        ctx.drawImage(spr, -len, -w / 2, len, w);
       }
-      ctx.stroke(); // ONE stroke per layer
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // ---- the jump: shock ring + flash ----
+    if (ringT < 1) {
+      ringT = Math.min(1, ringT + step / 620);
+      const e = 1 - Math.pow(1 - ringT, 3);
+      ctx.globalAlpha = (1 - ringT) * 0.7;
+      ctx.strokeStyle = "rgb(" + tint[0] + "," + tint[1] + "," + tint[2] + ")";
+      ctx.lineWidth = 2 + 16 * (1 - ringT);
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * (0.04 + 1.05 * e), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (flash > 0.01) {
+      flash *= Math.pow(0.86, dtn);
+      const fr = maxR * 1.3;
+      ctx.globalAlpha = flash * 0.55;
+      ctx.drawImage(glow, cx - fr, cy - fr, fr * 2, fr * 2);
     }
     ctx.restore();
   }
 
-  return { render: render, reseed: seed };
+  // build the sprites for a tint ahead of time (called while the page is idle)
+  function warm(tint) { streakSprite(tint); tunnelSprite(tint); }
+
+  return { render: render, reseed: seed, warm: warm };
+})();
+
+// Pre-build the warp sprites for every theme while the page is idle, so the
+// first jump doesn't pay for them.
+(function warmWarp() {
+  const tints = Object.keys(THEME_TINTS).map(k => THEME_TINTS[k]);
+  const next = () => {
+    const t = tints.shift();
+    if (!t) return;
+    try { WarpFX.warm(t); } catch (e) { return; }
+    if ("requestIdleCallback" in window) requestIdleCallback(next, { timeout: 1200 });
+    else setTimeout(next, 120);
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(next, { timeout: 2000 });
+  else setTimeout(next, 600);
 })();
 
 // ========================== STARFIELD ==========================
@@ -403,8 +593,8 @@ let STAR_STEP = 1;                     // draw every STAR_STEP-th star
 let missionStarted = false; // Track if mission has started
 
 const DISTANT_SUN = {
-  x: 0.85,           // Position (0-1): 85% from left (right side)
-  y: 0.15,           // Position (0-1): 15% from top (top area)
+  x: SKY_SUN.u,      // Position (0-1): 85% from left (right side)
+  y: SKY_SUN.v,      // Position (0-1): 15% from top (top area)
   baseRadius: 35,    // Base radius in pixels (scales with viewport) - much smaller!
   glowRadius: 80,   // Glow radius - much smaller!
   pulseSpeed: 0.0004, // MUCH slower pulse (more sun-like, less strobing)
@@ -414,7 +604,7 @@ const DISTANT_SUN = {
   time: 0             // Animation time
 };
 
-// PERF: reset stars IN PLACE — allocating fresh objects for every respawn
+// PERF: reset stars IN PLACE - allocating fresh objects for every respawn
 // during warp caused GC pauses (= stutter) right in the middle of the effect
 function resetStar(s) {
   s.x = (Math.random()-0.5)*bgW*2;
@@ -435,12 +625,13 @@ function spawnMeteor() {
   if (edges==="right"){ x=width+20; y=Math.random()*height; vx=-speed; vy=(Math.random()*2-1)*0.6; }
   meteors.push({ x, y, vx, vy, life: 0, maxLife: 120 + Math.random()*100, len: 40 + Math.random()*60 });
 }
-function updateMeteors(ctx){
-  if (!reduceMotion && Math.random() < CONFIG.STARS.METEOR_PROB && meteors.length < CONFIG.STARS.METEOR_MAX) spawnMeteor();
+function updateMeteors(ctx, k = 1){
+  // k = frame step (1 = one 60 Hz frame): speeds below are "per 60 Hz frame"
+  if (!reduceMotion && Math.random() < CONFIG.STARS.METEOR_PROB * k && meteors.length < CONFIG.STARS.METEOR_MAX) spawnMeteor();
   ctx.lineCap = "round";
   for (let i = meteors.length - 1; i >= 0; i--){
     const m = meteors[i];
-    m.x += m.vx; m.y += m.vy; m.life++;
+    m.x += m.vx * k; m.y += m.vy * k; m.life += k;
     const tailX = m.x - m.vx * (m.len / 10);
     const tailY = m.y - m.vy * (m.len / 10);
     const alpha = Math.max(0, 1 - m.life / m.maxLife);
@@ -453,7 +644,7 @@ function updateMeteors(ctx){
 
 // ===== PERF: cached sprites (glows + labels) ==============================
 // Canvas shadowBlur + per-frame gradient/text rendering were the main causes
-// of jank during planet flights — everything below renders ONCE to an
+// of jank during planet flights - everything below renders ONCE to an
 // offscreen canvas and is drawn with a single drawImage per frame.
 
 const glowSpriteCache = new Map();
@@ -501,7 +692,7 @@ function ensureLabelSprite(t){
   t._labelSprite = { canvas: c, w, h };
 }
 
-// PERF: the sun is pre-rendered to an offscreen sprite once per viewport size —
+// PERF: the sun is pre-rendered to an offscreen sprite once per viewport size -
 // building 4 radial gradients per frame was a major source of jank
 let sunSprite = null, sunSpriteKey = "";
 function buildSunSprite(scale){
@@ -553,19 +744,28 @@ function buildSunSprite(scale){
   return c;
 }
 
+// Where the sun is on screen right now (shared by the 2D sprite, the WebGL
+// sun, and the planets' light direction). Reused object - no per-frame garbage.
+const SUN = { x: 0, y: 0, scale: 1 };
+function updateSunPos() {
+  const parallaxFactor = 0.0002 * 15;
+  SUN.scale = Math.min(bgW, bgH) / 1000;
+  SUN.x = bgW * DISTANT_SUN.x + (mouseX - bgW/2) * parallaxFactor;
+  SUN.y = bgH * DISTANT_SUN.y + (mouseY - bgH/2) * parallaxFactor;
+}
+
 function renderDistantSun(ctx, now) {
   if (!missionStarted || reduceMotion) return;
+  if (gfxMode) return;   // the WebGL layer draws the sun (see drawUI)
 
-  const scale = Math.min(bgW, bgH) / 1000;
+  updateSunPos();
+  const scale = SUN.scale;
   const key = Math.round(scale * 100);
   if (!sunSprite || sunSpriteKey !== key) { sunSprite = buildSunSprite(scale); sunSpriteKey = key; }
 
   const pulse = 1.0 + Math.sin(now * DISTANT_SUN.pulseSpeed) * DISTANT_SUN.pulseAmount;
-  const parallaxFactor = 0.0002 * 15;
-  const sunX = bgW * DISTANT_SUN.x + (mouseX - bgW/2) * parallaxFactor;
-  const sunY = bgH * DISTANT_SUN.y + (mouseY - bgH/2) * parallaxFactor;
   const half = (sunSprite.width / 2) * pulse;
-  ctx.drawImage(sunSprite, sunX - half, sunY - half, half * 2, half * 2);
+  ctx.drawImage(sunSprite, SUN.x - half, SUN.y - half, half * 2, half * 2);
 }
 
 // ========================== DISTANT SCOUT SILHOUETTES ==========================
@@ -591,15 +791,18 @@ function drawScouts(ctx, now) {
   if (reduceMotion || !missionStarted) return;
   if (SCOUTS.length === 0) initScouts();
 
-  const doUpdate = now - scoutLastUpdate >= SCOUT_UPDATE_INTERVAL;
+  const sinceScout = now - scoutLastUpdate;
+  const doUpdate = sinceScout >= SCOUT_UPDATE_INTERVAL;
+  // scale each step by the time that really passed since the last one
+  const sk = Math.min(4, sinceScout / SCOUT_UPDATE_INTERVAL);
   if (doUpdate) scoutLastUpdate = now;
 
   ctx.save();
   SCOUTS.forEach(s => {
     if (doUpdate) {
-      s.time += 0.0005;
-      s.x += Math.sin(s.time) * 0.18;
-      s.y += s.speed;
+      s.time += 0.0005 * sk;
+      s.x += Math.sin(s.time) * 0.18 * sk;
+      s.y += s.speed * sk;
       if (s.x < -40) s.x = bgW + 40;
       if (s.x > bgW + 40) s.x = -40;
       if (s.y > bgH + 40) {
@@ -607,7 +810,7 @@ function drawScouts(ctx, now) {
         s.x = Math.random() * bgW;
       }
     }
-    // Simple chevron / dart silhouette — original, not franchise homage
+    // Simple chevron / dart silhouette - original, not franchise homage
     ctx.globalAlpha = s.alpha;
     ctx.fillStyle = "rgba(170, 190, 220, 0.65)";
     ctx.beginPath();
@@ -621,17 +824,37 @@ function drawScouts(ctx, now) {
   ctx.restore();
 }
 
-// (nebula is baked into the background cache — see rebuildBgGradient)
+// (nebula is baked into the background cache - see rebuildBgGradient)
 
 function renderStars(dt = 16.7) {
-  // paint bg (gradient + nebula pre-baked at device res; 1:1 copy, no filtering)
+  const now = performance.now();
+
+  // paint bg (nebula + stars pre-baked at device res; 1:1 copy, no filtering)
   bctx.save();
   bctx.setTransform(1, 0, 0, 1, 0, 0);
-  bctx.drawImage(bgGradient, 0, 0);
+  if (skyPadded && skyW === bgW && skyH === bgH && skyDpr === dpr) {
+    // pointer parallax: the deep sky slides opposite to the cursor, a few px.
+    // Whole device pixels only - a fractional offset would re-filter (blur)
+    // every star and cost a full-screen resample per frame.
+    if (!reduceMotion) {
+      const tx = -((mouseX - bgW / 2) / Math.max(1, bgW)) * SKY_PAD * 1.6;
+      const ty = -((mouseY - bgH / 2) / Math.max(1, bgH)) * SKY_PAD * 1.6;
+      const a = Math.min(1, 1 - Math.pow(0.93, dt / 16.7));
+      skyOx += (tx - skyOx) * a;
+      skyOy += (ty - skyOy) * a;
+    }
+    bctx.drawImage(bgGradient,
+      Math.round((skyOx - SKY_PAD) * dpr),
+      Math.round((skyOy - SKY_PAD) * dpr));
+  } else if (skyW === bgW && skyH === bgH && skyDpr === dpr) {
+    bctx.drawImage(bgGradient, 0, 0);
+  } else {
+    // viewport changed and the re-bake is pending - stretch the old sky
+    bctx.drawImage(bgGradient, 0, 0, bg.width, bg.height);
+  }
   bctx.restore();
 
   // Draw distant sun/planet BEFORE stars (so stars appear in front)
-  const now = performance.now();
   renderDistantSun(bctx, now);
   
   // Distant scout silhouettes
@@ -641,7 +864,7 @@ function renderStars(dt = 16.7) {
   const hidden = document.visibilityState === "hidden";
   const step = hidden ? 3 : STAR_STEP;
 
-  // punchy ramp-up, smooth wind-down — feels like a hyperspace kick
+  // punchy ramp-up, smooth wind-down - feels like a hyperspace kick
   const rampBase = warpTarget > starSpeed ? 0.88 : 0.95;
   starSpeed += (warpTarget - starSpeed) * Math.min(1, 1 - Math.pow(rampBase, dt / 16.7));
   const cx = bgW/2, cy = bgH/2;
@@ -651,30 +874,41 @@ function renderStars(dt = 16.7) {
 
   if (starSpeed < 0.01) {
     bctx.fillStyle = "#fff";
+    // twinkle chance per star is per SECOND (not per frame), so a 144 Hz
+    // display doesn't sparkle more than a 60 Hz one
+    const twChance = 0.075 * Math.min(100, dt) / 1000;
+    // brightness eases toward its target at the same rate per second on any display
+    const fadeA = 1 - Math.pow(0.95, Math.min(100, dt) / 16.667);
     for (let k = 0; k < stars.length; k += step) {
       const s = stars[k];
-      if (s.twEnd === 0 && Math.random() < 0.002) { s.twEnd = now + 800; s.ta = 1.0; }
+      if (s.twEnd === 0 && Math.random() < twChance) { s.twEnd = now + 800; s.ta = 1.0; }
       if (s.twEnd && now >= s.twEnd) { s.twEnd = 0; s.ta = s.base; }
       if (!s.twEnd && now >= s.next) {
         s.next = now + 500 + Math.random() * 1500;
         s.ta = s.base + (Math.random() * 0.15 - 0.07);
         s.ta = Math.min(0.7, Math.max(0.05, s.ta));
       }
-      s.a += (s.ta - s.a) * 0.05;
+      s.a += (s.ta - s.a) * fadeA;
       const rx = cx + s.x + parallaxX*40;
       const ry = cy + s.y + parallaxY*40;
-      const r = s.twEnd ? 1.6 : 1.1;
-      // PERF: fillRect instead of arc — identical look at 1-2px, far cheaper
+      // PERF: fillRect instead of arc - identical look at 1-2px, far cheaper
       bctx.globalAlpha = Math.max(0, Math.min(1, s.a));
-      bctx.fillRect(rx - r, ry - r, r + r, r + r);
+      if (s.twEnd) {
+        // a twinkle flares into a tiny four-point glint
+        bctx.fillRect(rx - 2.4, ry - 0.5, 4.8, 1);
+        bctx.fillRect(rx - 0.5, ry - 2.4, 1, 4.8);
+        bctx.fillRect(rx - 0.9, ry - 0.9, 1.8, 1.8);
+      } else {
+        bctx.fillRect(rx - 0.8, ry - 0.8, 1.6, 1.6);
+      }
     }
     bctx.globalAlpha = 1;
   } else {
-    // --- WARP — rendered by the WarpFX module (3 strokes + 1 blit total) ---
+    // --- WARP - rendered by the WarpFX module (3 strokes + 1 blit total) ---
     const speedNorm = Math.min(1, starSpeed / CONFIG.STARS.WARP_SPEED);
     WarpFX.render(bctx, cx, cy, Math.hypot(bgW, bgH) * 0.56, speedNorm, dt, starTint);
   }
-  updateMeteors(bctx);
+  updateMeteors(bctx, Math.min(100, dt) / 16.667);
 }
 
 // Helper: choose a warp theme (bias to cool)
@@ -684,7 +918,7 @@ function pickWarpTheme(preferred = true){
 }
 
 function startWarp(theme = pickWarpTheme(true)){
-  // Mark orbit as started — distant sun appears
+  // Mark orbit as started - distant sun appears
   missionStarted = true;
 
   // Soft distant scouts (not franchise homage)
@@ -698,6 +932,7 @@ function startWarp(theme = pickWarpTheme(true)){
 
   warpOverlay.hidden = false;
   warpOverlay.classList.add("active");
+  bg.classList.add("is-warping");                    // zoom punch, see .bg-canvas.is-warping
   warpTarget = CONFIG.STARS.WARP_SPEED;
 
   setTimeout(() => {
@@ -708,9 +943,10 @@ function startWarp(theme = pickWarpTheme(true)){
     ensureShip3D();
   }, CONFIG.WARP.ENTER_FADE_MS);
 
-  // Warm planet PNGs only AFTER the warp fully settles — fetching/decoding
+  // Warm planet PNGs only AFTER the warp fully settles - fetching/decoding
   // megabytes of images during the warp animation caused visible stutter
   setTimeout(() => {
+    if (gfxMode) return; // planets are drawn procedurally in WebGL - no artwork to fetch
     try {
       const allTargets = ROOMS.flatMap(room => room.targets);
       const seen = new Set();
@@ -733,6 +969,7 @@ function startWarp(theme = pickWarpTheme(true)){
   setTimeout(() => {
     warpTarget = CONFIG.STARS.CRUISE_SPEED;
     warpOverlay.classList.remove("active","pulse");
+    bg.classList.remove("is-warping");
     setTimeout(() => {
       warpOverlay.hidden = true;
       maybeShowCompass();
@@ -863,7 +1100,7 @@ function renderSkillsHTML(){
         <div>
           <p class="skills__kicker">Loadout</p>
           <p class="skills__summary">
-            Cinematic UI + performance-first toolkit —
+            Cinematic UI and performance-first tooling:
             <strong>${all.length}</strong> skills across
             <strong>${SKILLS.length}</strong> tracks · avg
             <strong>${avg}%</strong> ·
@@ -1160,7 +1397,7 @@ const CASE_A = {
   stack:["UE5","UMG/CommonUI","Blueprints","HUD","Materials"],
   status:"prototype",
   problem:"Horror games die when the HUD feels like a spreadsheet. Players need guidance that stays diegetic, readable in the dark, and cheap on frame time.",
-  solution:"A state-driven mission HUD with timed objective beats, distance-gated markers, and screen-edge hints — all budgeted for 60fps+ on mid-range hardware.",
+  solution:"A state-driven mission HUD with timed objective beats, distance-gated markers, and screen-edge hints, all budgeted for 60fps+ on mid-range hardware.",
   outcome:"A reusable horror HUD pattern with cinematic transitions that still respects a hard performance budget.",
   highlights:[
     { value:"60fps+", label:"HUD budget target" },
@@ -1185,8 +1422,8 @@ const CASE_A = {
   links:[{ label:"GitHub →", href:"https://github.com/KraToSza1/HorrorFPS" }]
 };
 const CASE_B = {
-  title:"Will Tool — Dynamic PDF Builder",
-  summary:"React app that turns smart forms into legally structured PDFs — live MVP clients can click through today.",
+  title:"Will Tool: Dynamic PDF Builder",
+  summary:"React app that turns smart forms into legally structured PDFs. The MVP is live and clients can click through it today.",
   role:"Frontend Lead · Full product slice",
   year:"2025",
   type:"Client MVP",
@@ -1194,14 +1431,14 @@ const CASE_B = {
   status:"live",
   problem:"Legal document intake was slow, error-prone, and hard to turn into a clean printable PDF without manual cleanup.",
   solution:"A schema-driven question graph with autofill, validation, and a printer-friendly export pipeline that assembles structured PDFs from form state.",
-  outcome:"A deployable MVP on Vercel that demonstrates the full intake → PDF path for stakeholders.",
+  outcome:"A deployable MVP on Vercel that demonstrates the full path from intake to PDF for stakeholders.",
   highlights:[
     { value:"Live", label:"Vercel MVP" },
     { value:"Schema", label:"Question graph" },
     { value:"PDF", label:"Export pipeline" }
   ],
   points:[
-    "Composable question graph → schema-backed output.",
+    "Composable question graph with schema-backed output.",
     "Autofill + validation + printer-friendly themes.",
     "Export pipeline with embedded signatures (prototype).",
     "Production-ready demo path for client walkthroughs."
@@ -1228,7 +1465,7 @@ const CASE_C = {
   type:"Game UI",
   stack:["UE5","C++","Blueprints","CommonUI","EnhancedInput","HUD"],
   status:"prototype",
-  problem:"ARPG menus get brittle fast — inventory, skills, and equipment each want their own navigation rules, skins, and input paths.",
+  problem:"ARPG menus get brittle fast. Inventory, skills, and equipment each want their own navigation rules, skins, and input paths.",
   solution:"A slot-based CommonUI framework with data-driven options, EnhancedInput mapping, rotators, and style assets so menus stay consistent and skinnable.",
   outcome:"A reusable menu foundation that can grow with combat systems without rewriting focus and input every time.",
   highlights:[
@@ -1256,15 +1493,15 @@ const CASE_C = {
 };
 const CASE_W4D = {
   title:"Whts4dinner.com",
-  summary:"Our flagship shipped product — a smart recipe finder and meal-planning web app that answers “what’s for dinner?” in seconds.",
+  summary:"Our flagship product: a recipe finder and meal-planning web app that answers \"what's for dinner?\" in seconds.",
   role:"Co-founder · Design · Build · Ship",
-  year:"2025–26",
+  year:"2025-26",
   type:"SaaS product",
   stack:["React","TypeScript","Tailwind","Supabase","OAuth","Spoonacular API","Stripe","Vercel"],
   status:"live",
   problem:"People waste time staring at the fridge. Recipe sites are bloated, and planning dinner from ingredients on hand is still annoying.",
-  solution:"A fast meal-planning product with recipe search, ingredient-aware discovery, OAuth accounts, serverless API proxying (Spoonacular), caching, and production auth via Supabase — designed, built, and shipped with my beautiful partner.",
-  outcome:"A live consumer product at whts4dinner.com with real accounts, ongoing iteration, and a full founder lifecycle from idea → deploy → maintain.",
+  solution:"A fast meal-planning product with recipe search, ingredient-aware discovery, OAuth accounts, serverless API proxying (Spoonacular), caching, and production auth via Supabase. Designed, built, and shipped with my beautiful partner.",
+  outcome:"A live consumer product at whts4dinner.com with real accounts, ongoing iteration, and the full founder lifecycle, from idea to deploy to maintenance.",
   highlights:[
     { value:"Live", label:"Production SaaS" },
     { value:"Partners", label:"Built together" },
@@ -1293,14 +1530,14 @@ const CASE_W4D = {
   ]
 };
 const CASE_D = {
-  title:"Farmily — Mobile Foundations",
+  title:"Farmily: Mobile Foundations",
   summary:"Expo/React Native foundations for a farm-produce ordering app with auth and a PayFast payments plan.",
   role:"Mobile · React Native (Expo)",
-  year:"2024–25",
+  year:"2024-25",
   type:"Mobile prototype",
   stack:["React Native","Expo","TypeScript","Auth","PayFast"],
   status:"prototype",
-  problem:"Farm produce ordering needed a mobile-first flow — browse, auth, and pay — without waiting for a full native team.",
+  problem:"Farm produce ordering needed a mobile-first flow (browse, sign in, pay) without waiting for a full native team.",
   solution:"An Expo app skeleton with protected routes, theming, reusable components, and a clear PayFast integration plan.",
   outcome:"A solid mobile foundation ready to grow into a full ordering product.",
   highlights:[
@@ -1327,13 +1564,13 @@ const CASE_D = {
 };
 const CASE_STORIQ = {
   title:"StorIQ Location SEO Builder",
-  summary:"Facility location page production cockpit — generate and ship SEO-ready location pages at scale.",
+  summary:"A production cockpit for facility location pages. Generate and ship SEO-ready location pages at scale.",
   role:"Full-stack product build",
   year:"2026",
   type:"Internal / ops tool",
   stack:["React","TypeScript","SEO","Content Ops","Vercel"],
   status:"live",
-  problem:"Multi-location businesses drown in near-duplicate location pages. Manual SEO copy doesn’t scale and quality drifts.",
+  problem:"Multi-location businesses drown in near-duplicate location pages. Manual SEO copy doesn't scale and quality drifts.",
   solution:"A production cockpit that structures facility/location content, keeps local SEO fields consistent, and speeds page generation for publishing workflows.",
   outcome:"A live tooling surface teams can use to produce location pages without starting from a blank doc every time.",
   highlights:[
@@ -1344,7 +1581,7 @@ const CASE_STORIQ = {
   points:[
     "Structured workflows for facility / location page generation.",
     "Consistency checks aimed at local SEO fields and messaging.",
-    "Shipped as a usable production-style tool, not just a mock."
+    "Shipped as a working tool people can use, not a mockup."
   ],
   hero:"assets/images/cases/previews/storiq/01-home.jpg",
   thumb:"assets/images/thumb-storiq.svg",
@@ -1361,14 +1598,14 @@ const CASE_STORIQ = {
 };
 const CASE_FORGE = {
   title:"ForgeQuest AI",
-  summary:"Personalized Unreal learning through build / break / fix quests — AI-guided practice for game developers.",
+  summary:"Personalized Unreal learning through build / break / fix quests, with AI-guided practice for game developers.",
   role:"Product · AI UX · Web",
   year:"2026",
   type:"EdTech / AI",
   stack:["React","TypeScript","AI","UE5 Learning","Vercel"],
   status:"live",
   problem:"Learning Unreal from long courses is passive. People need short, active quests that force them to build, break, and repair systems.",
-  solution:"A web learning experience that turns UE concepts into quest loops — build something, break it on purpose, then fix it — with personalized practice paths.",
+  solution:"A web learning experience that turns UE concepts into quest loops: build something, break it on purpose, then fix it. Practice paths are personalized.",
   outcome:"A live ForgeQuest experience focused on retention, clarity, and hands-on Unreal practice.",
   highlights:[
     { value:"Build", label:"Quest loop" },
@@ -1395,13 +1632,13 @@ const CASE_FORGE = {
 };
 const CASE_QUOTE = {
   title:"QuotePilot AI",
-  summary:"Lead, quote & follow-up PWA for service SMEs — capture leads, send quotes, follow up, get paid.",
+  summary:"Lead, quote & follow-up PWA for service SMEs: capture leads, send quotes, follow up, get paid.",
   role:"Product · PWA · SME tooling",
   year:"2026",
   type:"SaaS / PWA",
   stack:["React","TypeScript","PWA","Supabase","AI Assist","Vercel"],
   status:"live",
-  problem:"Quote-driven service SMEs lose work in WhatsApp threads and spreadsheets. Enterprise CRMs are too heavy for “send quote → chase payment.”",
+  problem:"Quote-driven service SMEs lose work in WhatsApp threads and spreadsheets. Enterprise CRMs are too heavy when all you need is to send a quote and chase the payment.",
   solution:"A focused PWA: capture enquiries, draft/send quotes (with AI assist), schedule follow-ups, and keep the pipeline visible on mobile and desktop.",
   outcome:"A live pilot product with marketing site, auth, and an `/app` workspace aimed at real service businesses.",
   highlights:[
@@ -1410,7 +1647,7 @@ const CASE_QUOTE = {
     { value:"SME", label:"No heavy CRM" }
   ],
   points:[
-    "Lead → quote → follow-up pipeline without enterprise CRM bloat.",
+    "Lead, quote and follow-up pipeline without enterprise CRM bloat.",
     "Mobile-friendly PWA so teams can quote on site.",
     "AI-assisted drafting to cut time-to-quote.",
     "Public marketing pages + authenticated app workspace."
@@ -1430,13 +1667,13 @@ const CASE_QUOTE = {
 };
 const CASE_CANTEEN = {
   title:"Elize's Canteen (MiniSME)",
-  summary:"Corporate canteen ordering experience for MiniSME — menus, orders, and a clean staff-facing daily flow.",
+  summary:"Corporate canteen ordering for MiniSME: menus, orders, and a clean daily flow for staff.",
   role:"Frontend · Product UI",
   year:"2026",
   type:"SME product demo",
   stack:["React","TypeScript","Vite","Vercel"],
   status:"live",
-  problem:"Office canteens need a simple digital menu/order path staff will actually use — not a bloated restaurant platform.",
+  problem:"Office canteens need a simple digital menu and order path that staff will actually use. A full restaurant platform is overkill.",
   solution:"A focused MiniSME canteen UI: browse the menu, place orders, and keep the operational surface clean for everyday use.",
   outcome:"A live demo product that shows how a small SME tool can feel polished and practical.",
   highlights:[
@@ -1463,7 +1700,7 @@ const CASE_CANTEEN = {
   ]
 };
 const CASE_MEDIA = {
-  title:"Media.co.uk — Shopify Horizon",
+  title:"Media.co.uk: Shopify Horizon",
   summary:"Client storefront for Media.co.uk: a full Horizon theme pass plus a custom OOH and Radio filter system.",
   role:"Shopify theme · client work for Marwan / ADSPLAY",
   year:"2026",
@@ -1693,13 +1930,13 @@ const CASE_SEO = {
   title:"SEO Dashboard",
   summary:"Streamlit dashboard for domain SEO: on-page analysis, keywords, and backlinks.",
   role:"Data tool · Python",
-  year:"2025–26",
+  year:"2025-26",
   type:"Ops tool",
   stack:["Python","Streamlit","SEO"],
   status:"built",
   problem:"SEO checks spread across tabs and spreadsheets do not stay scoped to one domain.",
   solution:"A professional Streamlit dashboard with domain-level tracking, on-page analysis, keyword tracking, and backlink analytics.",
-  outcome:"One place to manage more than one domain’s SEO work.",
+  outcome:"One place to manage more than one domain's SEO work.",
   highlights:[
     { value:"Domains", label:"Scoped analysis" },
     { value:"On-page", label:"Checks" },
@@ -1768,7 +2005,7 @@ const CASE_SOUL = {
   stack:["Next.js","React"],
   status:"built",
   problem:"An unreleased game still needs a studio home: brand, world, how it plays, and a press sheet.",
-  solution:"A sectioned site from studio brand through the game’s zones, play loop, press fact sheet, and wishlist contact.",
+  solution:"A sectioned site from studio brand through the game's zones, play loop, press fact sheet, and wishlist contact.",
   outcome:"A complete studio and game presentation, ready to deploy.",
   highlights:[
     { value:"Studio", label:"Brand site" },
@@ -1806,7 +2043,7 @@ const CASE_STUDIES = {
   links:[]
 };
 const CASE_INFERNO = {
-  title:"Inferno — Retro FPS",
+  title:"Inferno: Retro FPS",
   summary:"A complete retro FPS drawn in a canvas: raycast walls, six weapons, and five themed levels.",
   role:"Game · canvas",
   year:"2026",
@@ -1838,7 +2075,7 @@ const CASE_OATH = {
   stack:["TypeScript","three.js","Kenney assets"],
   status:"prototype",
   problem:"Two different players needed two different five-minute games without two different URLs.",
-  solution:"An identity gate sends one player into a tactical FPS and the other into a dungeon action RPG, using Kenney’s factory, blaster, dungeon, and graveyard kits.",
+  solution:"An identity gate sends one player into a tactical FPS and the other into a dungeon action RPG, using Kenney's factory, blaster, dungeon, and graveyard kits.",
   outcome:"A dual-game prototype that branches on the player instead of the link.",
   highlights:[
     { value:"2", label:"Games" },
@@ -2024,8 +2261,8 @@ function certificationsHTML(){
         <div>
           <p class="certs__kicker">Credentials</p>
           <p class="certs__summary">
-            Formal IIE Higher Certificate plus focused UE5 / React credentials —
-            the ones that matter for the work I ship.
+            A formal IIE Higher Certificate plus focused UE5 and React courses.
+            These are the ones that matter for the work I do.
           </p>
         </div>
         <a class="link-btn" href="${profile}" target="_blank" rel="noopener">Udemy profile →</a>
@@ -2101,10 +2338,10 @@ const aboutHTML = `
           <h3 class="about__name">Raymond Van Der Walt</h3>
           <p class="about__title">Frontend &amp; Game Developer</p>
           <p class="about__bio-text">
-            Based in <strong class="highlight">South Africa</strong>, I build at the intersection of
+            I'm based in <strong class="highlight">South Africa</strong> and I build
             <strong class="highlight">product UI</strong> and
-            <strong class="highlight">interactive systems</strong> —
-            whether that’s a production web app or an Unreal HUD that has to feel alive at 60fps.
+            <strong class="highlight">interactive systems</strong>.
+            That can be a production web app or an Unreal HUD that has to feel alive at 60fps.
           </p>
           <p class="about__bio-text">
             With <strong class="highlight">${YEARS}+ years</strong> shipping interfaces, I work across
@@ -2114,15 +2351,15 @@ const aboutHTML = `
             I care about moment-to-moment feel, accessibility, and keeping frame time lean so polish never costs performance.
           </p>
           <p class="about__bio-text">
-            I’m also a founder-builder. My flagship product is
-            <a href="https://whts4dinner.com" target="_blank" rel="noopener"><strong class="highlight">Whts4dinner.com</strong></a>
-            — a live meal-planning app I built with my beautiful partner — alongside tools like QuotePilot, ForgeQuest AI, Elize’s Canteen, and Will Tool.
+            I also build my own products. The main one is
+            <a href="https://whts4dinner.com" target="_blank" rel="noopener"><strong class="highlight">Whts4dinner.com</strong></a>,
+            a live meal-planning app I built with my beautiful partner. Others include QuotePilot, ForgeQuest AI, Elize's Canteen, and Will Tool.
             Client work includes the live <a href="https://www.media.co.uk" target="_blank" rel="noopener"><strong class="highlight">Media.co.uk</strong></a> Shopify theme: Horizon template, OOH and Radio filters, shipped for Marwan at ADSPLAY.
-            On the game side I craft cinematic mission HUDs, ARPG menu systems, and UI that speaks the same language as game state.
+            On the game side I build cinematic mission HUDs, ARPG menu systems, and UI that stays in sync with game state.
           </p>
           <p class="about__bio-text">
-            Outside client work I’m usually deep in UE5 C++ / UI courses, prototyping product ideas, or tuning micro-interactions until they feel right.
-            If you need someone who can own the UI end-to-end — design collaboration, implementation, and ship — let’s talk.
+            Outside client work I'm usually deep in UE5 C++ / UI courses, prototyping product ideas, or tuning micro-interactions until they feel right.
+            If you need someone who can own the UI from design through to shipping, let's talk.
           </p>
           <div class="about__focus">
             <p class="about__focus-label">Currently focused on</p>
@@ -2143,35 +2380,35 @@ const aboutHTML = `
           <div class="about__detail-section">
             <h4 class="about__detail-title">Experience</h4>
             <div class="about__detail-item">
-              <div class="detail-item__years">2025–26</div>
+              <div class="detail-item__years">2025-26</div>
               <div class="detail-item__desc">
-                <strong>Whts4dinner.com — Founder &amp; Developer</strong><br>
-                Designed, built, and shipped a live meal-planning web app with my beautiful partner — in production at whts4dinner.com.
+                <strong>Whts4dinner.com, Founder &amp; Developer</strong><br>
+                Designed, built, and shipped a live meal-planning web app with my beautiful partner. It's in production at whts4dinner.com.
               </div>
             </div>
             <div class="about__detail-item">
               <div class="detail-item__years">2026</div>
               <div class="detail-item__desc">
-                <strong>Media.co.uk — Shopify theme</strong><br>
+                <strong>Media.co.uk, Shopify theme</strong><br>
                 Horizon template overhaul and a custom OOH / Radio filter system for ADSPLAY, live on media.co.uk.
               </div>
             </div>
             <div class="about__detail-item">
-              <div class="detail-item__years">2025–26</div>
+              <div class="detail-item__years">2025-26</div>
               <div class="detail-item__desc">
-                <strong>Product builds — QuotePilot, ForgeQuest, MiniSME</strong><br>
+                <strong>Product builds: QuotePilot, ForgeQuest, MiniSME</strong><br>
                 Shipped AI / SME web tools and location SEO tooling end-to-end on Vercel.
               </div>
             </div>
             <div class="about__detail-item">
-              <div class="detail-item__years">2022–25</div>
+              <div class="detail-item__years">2022-25</div>
               <div class="detail-item__desc">
                 <strong>Frontend &amp; Game Developer</strong><br>
                 Cinematic HUDs, CommonUI systems, and performance-first web experiences with UE5, React, and WebGL.
               </div>
             </div>
             <div class="about__detail-item">
-              <div class="detail-item__years">2020–22</div>
+              <div class="detail-item__years">2020-22</div>
               <div class="detail-item__desc">
                 <strong>Web Developer</strong><br>
                 Responsive web apps and dynamic form flows with React, TypeScript, and Node.js.
@@ -2185,14 +2422,14 @@ const aboutHTML = `
               <div class="detail-item__years">01</div>
               <div class="detail-item__desc">
                 <strong>UI wired to real state</strong><br>
-                Interfaces that react to gameplay, data, and user intent — not static mock screenshots.
+                Interfaces that react to gameplay, data, and what the user is doing, instead of static mockups.
               </div>
             </div>
             <div class="about__detail-item">
               <div class="detail-item__years">02</div>
               <div class="detail-item__desc">
                 <strong>Feel first, then polish</strong><br>
-                Micro-feedback, motion, and input response tuned so every click and hover earns its keep.
+                Micro-feedback, motion, and input response, tuned until clicks and hovers feel right.
               </div>
             </div>
             <div class="about__detail-item">
@@ -2210,7 +2447,7 @@ const aboutHTML = `
               <div class="detail-item__years">IIE</div>
               <div class="detail-item__desc">
                 <strong>Higher Certificate in Web and Mobile Development</strong><br>
-                The Independent Institute of Education (IIE) — formal training in web &amp; mobile development.
+                The Independent Institute of Education (IIE). Formal training in web &amp; mobile development.
               </div>
             </div>
             <div class="about__detail-item">
@@ -2312,7 +2549,7 @@ function workWithMeHTML(){
     </article>`).join("");
   const includes = (SERVICES.includes || []).map(i => `<span class="badge">${i}</span>`).join("");
   return `
-    <p>${SERVICES.intro || "I design and build interfaces — get in touch for a scoped quote."}</p>
+    <p>${SERVICES.intro || "I design and build interfaces. Get in touch for a scoped quote."}</p>
     <div class="price-grid">${tiers}</div>
     ${includes ? `<p class="subhead">Every engagement includes</p><div class="badges">${includes}</div>` : ""}
     ${SERVICES.note ? `<p class="input-help" style="margin-top:12px">${SERVICES.note}</p>` : ""}
@@ -2323,7 +2560,7 @@ function workWithMeHTML(){
 // ---------- Arcade (retro FPS, lazy-loaded) ----------
 function arcadeHTML(){
   return `
-    <p>A complete retro FPS I built from scratch in a canvas — raycast walls, sliding
+    <p>A complete retro FPS I built from scratch in a canvas, with raycast walls, sliding
     doors, <strong>6 weapons</strong> (pistol, shotgun, plasma, BFG, chainsaw &amp; rockets), 19 enemy
     types including minibosses and egg hatchers, colored keycards, crushers, lava &amp; toxic
     hazards, teleporters, lifts, breakable walls, berserk &amp; weapon mods, sticky mines, a
@@ -2335,6 +2572,7 @@ function arcadeHTML(){
         <canvas id="arcade-canvas" width="320" height="200" tabindex="0" aria-label="Retro FPS game"></canvas>
         <div class="arcade__touch" id="arcade-touch" aria-hidden="true">
           <button type="button" class="arcade__btn arcade__btn--map" data-touch-key="m" aria-label="Map">Map</button>
+          <button type="button" class="arcade__btn arcade__btn--fs" data-touch-fs aria-label="Fullscreen">⛶</button>
           <button type="button" class="arcade__btn arcade__btn--music" data-touch-music aria-label="Toggle music">♪</button>
           <div class="arcade__weapons" role="group" aria-label="Weapons">
             <button type="button" class="arcade__btn" data-touch-key="1" aria-label="Pistol">1</button>
@@ -2350,7 +2588,8 @@ function arcadeHTML(){
             <span class="arcade__stick-label">Move</span>
           </div>
           <div class="arcade__actions">
-            <button type="button" class="arcade__btn arcade__btn--fs" data-touch-fs aria-label="Fullscreen">⛶</button>
+            <button type="button" class="arcade__btn arcade__btn--dash" data-touch-key="q" aria-label="Dash">Dash</button>
+            <button type="button" class="arcade__btn arcade__btn--alt" data-touch-key="x" aria-label="Alt-fire">Alt</button>
             <button type="button" class="arcade__btn arcade__btn--fire" data-touch-fire aria-label="Fire">Fire</button>
           </div>
           <div class="arcade__look" id="arcade-look" data-look>
@@ -2359,15 +2598,16 @@ function arcadeHTML(){
         </div>
       </div>
       <div class="arcade__controls">
-        <span><strong>Desktop:</strong> WASD move · click to capture mouse look (Esc releases) · click/space fire · 1–6 weapons · F drop mine · M map · P pause · [ ] difficulty</span>
+        <span><strong>Desktop:</strong> WASD move · Shift sprint · Q dash · click to capture mouse look (Esc releases) · click/space fire · right-click or X alt-fire · wheel or 1-6 weapons · F drop mine · M map · P pause · [ ] difficulty</span>
+        <span><strong>Alt-fire:</strong> pistol burst · shotgun double blast · plasma orb · chainsaw lunge · rocket salvo</span>
         <span><strong>Keycards:</strong> red / blue / yellow open matching doors · <strong>Mods:</strong> rapid · spread · lifesteal</span>
         <span><strong>Title screen:</strong> C daily · E editor · O ally · N mute music · <strong>In-game:</strong> N mute music · <strong>Intermission/win:</strong> S score card</span>
-        <span class="arcade__controls-mobile"><strong>Mobile:</strong> left stick move · right pad aim · Fire button · 1–6 weapons</span>
+        <span class="arcade__controls-mobile"><strong>Mobile:</strong> left stick move · right pad aim, or drag from Fire to aim while shooting · Dash and Alt buttons beside Fire · 1-6 weapons</span>
       </div>
     </div>`;
 }
 function openArcadePanel(){
-  openLanding("Inferno — Retro FPS", arcadeHTML(), "arcade");
+  openLanding("Inferno: Retro FPS", arcadeHTML(), "arcade");
   if (window.initArcade) { window.initArcade("arcade-canvas"); return; }
   const s = document.createElement("script");
   s.src = "js/arcade.js";
@@ -2380,7 +2620,7 @@ function openArcadePanel(){
 const PROJECTS = [
   {
     title:"Whts4dinner.com",
-    summary:"Flagship product — smart recipe finder & meal planning. “What’s for dinner?” answered in seconds.",
+    summary:"Flagship product. A smart recipe finder and meal planner that answers \"what's for dinner?\" in seconds.",
     status:"live",
     thumb:"assets/images/cases/previews/w4d/01-home.jpg",
     requires:["React","TypeScript","Tailwind","OAuth","Supabase","Vercel"],
@@ -2396,7 +2636,7 @@ const PROJECTS = [
   },
   {
     title:"Media.co.uk",
-    summary:"Shopify Horizon theme for Media.co.uk — custom OOH and Radio filters, and a full template pass for Marwan / ADSPLAY.",
+    summary:"Shopify Horizon theme for Media.co.uk, with custom OOH and Radio filters and a full template pass for Marwan / ADSPLAY.",
     status:"live",
     thumb:"assets/images/cases/previews/media/01-home.jpg",
     requires:["Shopify","Liquid","Horizon","Tailwind","Metafields"],
@@ -2413,12 +2653,12 @@ const PROJECTS = [
   },
   {
     title:"QuotePilot AI",
-    summary:"Lead, quote & follow-up PWA for service SMEs — cut time-to-quote.",
+    summary:"Lead, quote & follow-up PWA for service SMEs that cuts time-to-quote.",
     status:"live",
     thumb:"assets/images/cases/previews/quote/01-home.jpg",
     requires:["React","TypeScript","PWA","AI Assist","Vercel"],
     does:[
-      "Enquiry → quote → follow-up pipeline",
+      "Enquiry, quote and follow-up pipeline",
       "Mobile-friendly PWA for on-site quoting",
       "AI-assisted draft quotes"
     ],
@@ -2445,7 +2685,7 @@ const PROJECTS = [
   },
   {
     title:"Elize's Canteen (MiniSME)",
-    summary:"Corporate canteen ordering UI — menus and daily staff flows.",
+    summary:"Corporate canteen ordering UI with menus and daily staff flows.",
     status:"live",
     thumb:"assets/images/cases/previews/canteen/01-home.jpg",
     requires:["React","TypeScript","Vite","Vercel"],
@@ -2460,7 +2700,7 @@ const PROJECTS = [
     ]
   },
   {
-    title:"Will Tool — Dynamic PDF",
+    title:"Will Tool: Dynamic PDF",
     summary:"Schema-driven forms that export legally structured PDFs.",
     status:"live",
     thumb:"assets/images/cases/previews/will/01-home.jpg",
@@ -2529,7 +2769,7 @@ const PROJECTS = [
     thumb:"assets/images/cases/Demo.png",
     requires:["UE5","Blueprints","CommonUI","Materials/Shaders"],
     does:[
-      "Objective/state machine → HUD states + timed beats",
+      "Objective state machine driving HUD states and timed beats",
       "Marker hints, distance gating, screen-edge arrows",
       "Strict frame-time budget for animations/materials"
     ],
@@ -2572,7 +2812,7 @@ const PROJECTS = [
   },
   {
     title:"Dawnward Learning",
-    summary:"Eight-page static site matched to Dawnward’s brand guidelines, with no build step.",
+    summary:"Eight-page static site matched to Dawnward's brand guidelines, with no build step.",
     status:"built",
     thumb:"assets/images/cases/previews/dawnward/01-home.jpg",
     requires:["HTML","CSS","JavaScript"],
@@ -2692,7 +2932,7 @@ const PROJECTS = [
     links:[{ label:"Case study →", case:"STUDIES" }]
   },
   {
-    title:"Inferno — Retro FPS",
+    title:"Inferno: Retro FPS",
     summary:"Raycast FPS in a canvas: six weapons, five themed levels, no engine.",
     status:"live",
     requires:["Canvas","JavaScript","Raycasting"],
@@ -2801,9 +3041,9 @@ function projectsHTML(){
     </article>`;
   }).join("");
   return `
-    <p class="projects-intro">Shipped products, client storefronts, and game systems — live work first. Flagship worlds are in the solar system. The Milky Way and Andromeda hold the rest.</p>
+    <p class="projects-intro">Shipped products, client storefronts, and game systems, with live work first. The main projects are in the solar system. The Milky Way and Andromeda hold the rest.</p>
     <div class="grid-cards">${cards}</div>
-    <p style="margin-top:12px">Want the source or a deeper walkthrough? <a href="${LINKS.email}">Email me</a> · or jump to <strong>Solar System →</strong> for full case studies.</p>`;
+    <p style="margin-top:12px">Want the source or a deeper walkthrough? <a href="${LINKS.email}">Email me</a>, or jump to <strong>Solar System</strong> for the full case studies.</p>`;
 }
 
 // ---------- Contact ----------
@@ -2877,14 +3117,14 @@ function bindContactForm(){
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!validate()) { status.textContent = "Please fill all fields correctly."; return; }
-    status.textContent = "Sending…";
+    status.textContent = "Sending...";
     btn.disabled = true;
 
     if (form["_hp"]?.value) { status.textContent = "Thanks!"; form.reset(); btn.disabled = false; return; }
 
     if (!endpoint) {
       mailtoFallback();
-      status.textContent = "Opening your email app…";
+      status.textContent = "Opening your email app...";
       btn.disabled = false;
       return;
     }
@@ -2902,11 +3142,11 @@ function bindContactForm(){
         body: JSON.stringify(payload)
       });
       if (!resp.ok) throw new Error("Network error");
-      status.textContent = "Thanks! I’ll get back to you shortly.";
+      status.textContent = "Thanks! I'll get back to you shortly.";
       form.reset();
       try { window.va?.("event", { name: "contact_submit" }); } catch {}
     } catch (err) {
-      status.textContent = "Email service is busy — opening your email app instead…";
+      status.textContent = "Email service is busy. Opening your email app instead...";
       mailtoFallback();
     } finally {
       btn.disabled = false;
@@ -2933,11 +3173,11 @@ const ROOMS = [
     { name: NAMES[3], px: 42, py: 74, r: 40, planet: PLANETS.mint,   label: "Solar System →",     action: () => setRoom(1), warp: "theme-emerald" },
   ]},
   { targets: [
-    { name: "Verdis", px:50, py:42, r:46, planet: PLANETS.mint, label:"Whts4dinner", action: () => openLanding("Whts4dinner.com — Live Product", caseStudyHTML(CASE_W4D)), warp: "theme-emerald", noSprite: true, ringTilt: 0.3 },
-    { name: "Helion", px:50, py:28, r:30, planet: PLANETS.coral, label:"Media.co.uk", action: () => openLanding("Media.co.uk — Shopify Theme", caseStudyHTML(CASE_MEDIA), "case"), warp: "theme-magma", noSprite: true, ringTilt: -0.18 },
+    { name: "Verdis", px:50, py:42, r:46, planet: PLANETS.mint, label:"Whts4dinner", action: () => openLanding("Whts4dinner.com: Live Product", caseStudyHTML(CASE_W4D)), warp: "theme-emerald", noSprite: true, ringTilt: 0.3 },
+    { name: "Helion", px:50, py:28, r:30, planet: PLANETS.coral, label:"Media.co.uk", action: () => openLanding("Media.co.uk: Shopify Theme", caseStudyHTML(CASE_MEDIA), "case"), warp: "theme-magma", noSprite: true, ringTilt: -0.18 },
     { name: NAMES[4], px:22, py:22, r:40, planet: PLANETS.coral,  label:"QuotePilot", action: () => openLanding("QuotePilot AI", caseStudyHTML(CASE_QUOTE)), warp: "theme-magma", ringTilt: 0.18 },
     { name: NAMES[8], px:78, py:20, r:40, planet: PLANETS.violet, label:"ForgeQuest", action: () => openLanding("ForgeQuest AI", caseStudyHTML(CASE_FORGE)), warp: "theme-violet", ringTilt: -0.22 },
-    { name: NAMES[7], px:82, py:55, r:38, planet: PLANETS.aqua,   label:"Will Tool", action: () => openLanding("Will Tool — Dynamic PDF", caseStudyHTML(CASE_B)), warp: "theme-cyan" },
+    { name: NAMES[7], px:82, py:55, r:38, planet: PLANETS.aqua,   label:"Will Tool", action: () => openLanding("Will Tool: Dynamic PDF", caseStudyHTML(CASE_B)), warp: "theme-cyan" },
     { name: NAMES[5], px:28, py:78, r:34, planet: PLANETS.mint,   label:"Elize's Canteen", action: () => openLanding("Elize's Canteen", caseStudyHTML(CASE_CANTEEN)), warp: "theme-emerald", ringTilt: -0.15 },
     { name: "Helixa", kind:"galaxy", px:50, py:72, r:36, planet: PLANETS.violet, label:"Milky Way", action: () => setRoom(2), warp: "theme-violet", noSprite: true },
   ]},
@@ -2959,12 +3199,12 @@ const ROOMS = [
     { name:"Poelis",  px:50, py:22, r:28, planet: PLANETS.coral,  label:"POE2",        noSprite:true, warp:"theme-magma",   action: () => openLanding("POE2 Progression Doctor", caseStudyHTML(CASE_POE), "case") },
     { name:"Soulis",  px:78, py:28, r:28, planet: PLANETS.violet, label:"Soulbound",   noSprite:true, warp:"theme-violet",  ringTilt: 0.28, action: () => openLanding("Buried Alive Studios", caseStudyHTML(CASE_SOUL), "case") },
     { name:"Studius", px:28, py:48, r:28, planet: PLANETS.aqua,   label:"UE5 Studies", noSprite:true, warp:"theme-cyan",    action: () => openLanding("UE5 Studies", caseStudyHTML(CASE_STUDIES), "case") },
-    { name:"Infernus",px:58, py:46, r:28, planet: PLANETS.amber,  label:"Inferno",     noSprite:true, warp:"theme-magma",   action: () => openLanding("Inferno — Retro FPS", caseStudyHTML(CASE_INFERNO), "case") },
+    { name:"Infernus",px:58, py:46, r:28, planet: PLANETS.amber,  label:"Inferno",     noSprite:true, warp:"theme-magma",   action: () => openLanding("Inferno: Retro FPS", caseStudyHTML(CASE_INFERNO), "case") },
     { name:"Oathis",  px:82, py:52, r:28, planet: PLANETS.mint,   label:"Silent Oath", noSprite:true, warp:"theme-emerald", action: () => openLanding("Silent Oath & Blood Rift", caseStudyHTML(CASE_OATH), "case") },
     { name:"Menyra",  px:22, py:70, r:28, planet: PLANETS.amber,  label:"Main Menu",   noSprite:true, warp:"theme-magma",   action: () => openLanding("UE5 Main Menu", caseStudyHTML(CASE_MENU), "case") },
     { name:"Multi",   px:46, py:68, r:28, planet: PLANETS.aqua,   label:"Multiplayer", noSprite:true, warp:"theme-cyan",    ringTilt:-0.18, action: () => openLanding("UE5 Multiplayer Setup", caseStudyHTML(CASE_MP), "case") },
     { name:"Forexis", px:70, py:74, r:28, planet: PLANETS.coral,  label:"Forex",       noSprite:true, warp:"theme-magma",   action: () => openLanding("Forex Assist", caseStudyHTML(CASE_FOREX), "case") },
-    { name: NAMES[0], px:36, py:36, r:32, planet: PLANETS.amber,  label:"Farmily", action: () => openLanding("Farmily — Mobile Foundations", caseStudyHTML(CASE_D)), warp: "theme-magma", ringTilt: 0.12 },
+    { name: NAMES[0], px:36, py:36, r:32, planet: PLANETS.amber,  label:"Farmily", action: () => openLanding("Farmily: Mobile Foundations", caseStudyHTML(CASE_D)), warp: "theme-magma", ringTilt: 0.12 },
     { name: NAMES[6], px:64, py:34, r:32, planet: PLANETS.coral,  label:"Horror HUD", action: () => openLanding("Horror Mission HUD", caseStudyHTML(CASE_A)), warp: "theme-magma" },
     { name: NAMES[9], px:50, py:58, r:32, planet: PLANETS.violet, label:"ARPG UI", action: () => openLanding("Hack & Slash ARPG UI", caseStudyHTML(CASE_C)), warp: "theme-violet", ringTilt: 0.25 },
     { name:"Lyra", kind:"galaxy", px:50, py:86, r:28, planet: PLANETS.violet, label:"← Milky Way", action: () => setRoom(2), warp: "theme-violet", noSprite: true, hideOnMobile: true },
@@ -2989,7 +3229,7 @@ function targetRadius(t){
   return (typeof t._fitR === "number") ? t._fitR : t.r;
 }
 
-// Organic scatter — planets drift all over the sky, not in columns.
+// Organic scatter - planets drift all over the sky, not in columns.
 // Seeded so a refresh keeps the same sky; collision checks keep them on-screen.
 function layoutTargets(list, seed){
   const w = width, h = height;
@@ -3023,19 +3263,46 @@ function layoutTargets(list, seed){
     const swap = order[i]; order[i] = order[j]; order[j] = swap;
   }
 
-  const placed = [];
+  // The sun is scenery, but it still takes up sky: keep worlds out of its glare
+  const placed = [{
+    x: w * SKY_SUN.u, y: h * SKY_SUN.v,
+    r: Math.min(w, h) * (narrow ? 0.05 : 0.075),
+    lw: 0, wide: 1, sun: true
+  }, {
+    // ...and the ship's parking spot (bottom centre), so nothing spawns under it
+    x: w * 0.5, y: h * 0.86,
+    r: narrow ? 26 : 40,
+    lw: 0, wide: 1, sun: true
+  }];
   const labelW = (t) => Math.min(
     availW * 0.42,
     Math.max((t.label || "").length, (t.name || "").length + 2) * 7.6 * labelScale + 12
   );
 
-  const overlaps = (x, y, rr, lw) => {
+  // circle (planet) vs a label box hanging under another planet
+  const textH = labelH * 0.86;
+  const discHitsLabel = (cx, cy, cr, lx, lTop, lWidth) => {
+    const dx = Math.max(Math.abs(cx - lx) - lWidth * 0.5, 0);
+    const dy = Math.max(lTop - cy, cy - (lTop + textH), 0);
+    return dx * dx + dy * dy < cr * cr;
+  };
+  const overlaps = (x, y, rr, lw, wide) => {
     const ly0 = y + rr + 3;
     const ly1 = ly0 + labelH;
     for (const p of placed){
-      if (Math.hypot(x - p.x, y - p.y) < rr + p.r + (narrow ? 10 : 18)) return true;
+      // rings / belts / galaxy discs reach well past the body - mostly sideways
+      const dxp = (x - p.x) / Math.max(wide, p.wide), dyp = y - p.y;
+      if (Math.hypot(dxp, dyp) < rr + p.r + (narrow ? 10 : 18)) return true;
+      if (p.sun) {
+        // the sun has no label of its own, but nobody's label should sit on it
+        if (discHitsLabel(p.x, p.y, p.r, x, ly0, lw)) return true;
+        continue;
+      }
       const ply0 = p.y + p.r + 3, ply1 = ply0 + labelH;
       if (Math.abs(x - p.x) < (lw + p.lw) * 0.5 + 8 && ly0 < ply1 && ply0 < ly1) return true;
+      // a planet must not sit on a neighbour's label (bright limbs wash out the text)
+      if (discHitsLabel(x, y, rr * (1 + (wide - 1) * 0.6) + 5, p.x, ply0, p.lw)) return true;
+      if (discHitsLabel(p.x, p.y, p.r * (1 + (p.wide - 1) * 0.6) + 5, x, ly0, lw)) return true;
     }
     return false;
   };
@@ -3047,17 +3314,19 @@ function layoutTargets(list, seed){
       ? Math.max(15, Math.min(rBase * 0.9, 38))
       : Math.max(14, rBase * sizeJitter);
     const lw = labelW(t);
+    // horizontal footprint: ringed worlds, the asteroid belt and galaxies are wider than tall
+    const wide = (t.kind === "galaxy" || t.asteroids || (t.planet && t.planet.ring)) ? 1.45 : 1;
     let placedOk = false;
     let cx = w * 0.5, cy = h * 0.5;
 
-    // Try random sky spots — prefer loose scatter, tighten radius only if needed
+    // Try random sky spots - prefer loose scatter, tighten radius only if needed
     for (let attempt = 0; attempt < 140; attempt++){
       if (attempt === 50) rr = Math.max(14, rr * 0.88);
       if (attempt === 90) rr = Math.max(14, rr * 0.85);
-      const padX = Math.max(side, lw * 0.5 + 4);
+      const padX = Math.max(side, lw * 0.5 + 4, rr * wide + 6);   // body + rings stay on screen too
       const minX = padX, maxX = w - padX;
       const minY = top + rr + 2;
-      const maxY = h - bottom - labelH - 4;
+      const maxY = h - bottom - labelH - rr - 4;   // the label hangs BELOW the planet - keep it on screen
       if (maxX <= minX || maxY <= minY) break;
       cx = minX + rand() * (maxX - minX);
       cy = minY + rand() * (maxY - minY);
@@ -3066,7 +3335,7 @@ function layoutTargets(list, seed){
         const dx = (cx - w * 0.5) / w, dy = (cy - h * 0.5) / h;
         if (dx * dx + dy * dy < 0.012) continue;
       }
-      if (!overlaps(cx, cy, rr, lw)) { placedOk = true; break; }
+      if (!overlaps(cx, cy, rr, lw, wide)) { placedOk = true; break; }
     }
 
     if (!placedOk){
@@ -3074,7 +3343,7 @@ function layoutTargets(list, seed){
       let best = { x: w * 0.5, y: h * 0.5, d: -1 };
       for (let gy = 0; gy < 8; gy++){
         for (let gx = 0; gx < 8; gx++){
-          const padX = Math.max(side, lw * 0.5 + 4);
+          const padX = Math.max(side, lw * 0.5 + 4, rr * wide + 6);   // body + rings stay on screen too
           const x = padX + (w - padX * 2) * ((gx + 0.5) / 8);
           const y = (top + rr) + (h - top - bottom - labelH - rr * 2) * ((gy + 0.5) / 8);
           let d = Infinity;
@@ -3090,7 +3359,7 @@ function layoutTargets(list, seed){
     t.py = (cy / h) * 100;
     t._fitR = rr;
     t._labelScale = labelScale;
-    placed.push({ x: cx, y: cy, r: rr, lw });
+    placed.push({ x: cx, y: cy, r: rr, lw, wide });
   }
 
   if (mobile){
@@ -3108,10 +3377,13 @@ function parkStation(){
   const list = ROOMS[0] && ROOMS[0].targets;
   if (!list || !width || !height) return;
   let best = { x: width * 0.5, y: height * 0.55, d: -1 };
+  // keep the station out of the sun's glare
+  const sunX = width * SKY_SUN.u, sunY = height * SKY_SUN.v;
+  const sunClear = Math.min(width, height) * 0.2;
   for (let gy = 0.22; gy <= 0.82; gy += 0.08){
     for (let gx = 0.14; gx <= 0.86; gx += 0.08){
       const x = gx * width, y = gy * height;
-      let d = Infinity;
+      let d = Math.hypot(sunX - x, sunY - y) - sunClear;
       for (const t of list){
         const px = (t.px / 100) * width, py = (t.py / 100) * height;
         d = Math.min(d, Math.hypot(px - x, py - y) - targetRadius(t));
@@ -3147,7 +3419,7 @@ const FILE_OVERRIDE = {
 
 const planetCache = new Map();
 
-// PERF: downscale big planet PNGs (up to 1024px) ONCE to ~display size —
+// PERF: downscale big planet PNGs (up to 1024px) ONCE to ~display size -
 // rescaling the full-res image every frame was a large per-frame cost.
 // 2x supersample keeps them sharp under DPR and the 1.85x camera zoom.
 function prescalePlanet(img, r){
@@ -3162,6 +3434,9 @@ function prescalePlanet(img, r){
 }
 
 function buildPlanetTextures(list){
+  // WebGL draws every world procedurally - skip the PNG artwork (≈11 MB)
+  // entirely. If WebGL ever drops out, drawUI calls this again to load it.
+  if (gfxMode) { list.forEach(ensureAsteroids); return; }
   list.forEach(t => {
     const key = t.name.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (planetCache.has(key)) { t.tex = planetCache.get(key); ensureAsteroids(t); return; }
@@ -3246,9 +3521,12 @@ function drawAsteroidBelt(x, y, t){
   uictx.globalAlpha = 0.6;
   uictx.fillStyle = "rgba(220,230,255,0.85)";
   uictx.beginPath();
+  const hideR2 = t.r * t.r;
   for (const p of t.beltPoints){
-    p.a += p.speed;
+    p.a += p.speed * frameK;
     const px = Math.cos(p.a) * p.radius, py = Math.sin(p.a) * p.er;
+    // far half of the belt passes BEHIND the planet
+    if (py < 0 && px * px + py * py < hideR2) continue;
     uictx.moveTo(px + p.size, py);
     uictx.arc(px, py, p.size, 0, Math.PI*2);
   }
@@ -3360,7 +3638,7 @@ function drawMilkyBand(tone){
 }
 
 function drawPlanetHalo(x, y, t, r, now){
-  // cached radial-gradient sprite — no shadowBlur, one drawImage
+  // cached radial-gradient sprite - no shadowBlur, one drawImage
   const pulse = 0.9 + Math.sin(now*0.0008 + r*0.03)*0.1;
   const sprite = getGlowSprite(t.planet.glow || t.planet.base);
   const gr = r * 2.4 * pulse;
@@ -3388,11 +3666,68 @@ function jitterFor(t){
   return { x: Math.cos(now*0.6 + seed*0.01) * amp, y: Math.sin(now*0.7 + seed*0.02) * amp };
 }
 
+// Palette object -> its key ("amber", "aqua", ...) for the WebGL look lookup
+const PALETTE_KEY = new Map(Object.keys(PLANETS).map(k => [PLANETS[k], k]));
+function gfxTargetInfo(t){
+  return {
+    name: t.name,
+    palette: PALETTE_KEY.get(t.planet) || "aqua",
+    ring: !!t.planet.ring,
+    ringTilt: t.ringTilt,
+    kind: t.kind,
+    belt: !!t.asteroids
+  };
+}
+// Looks are dealt to ALL rooms in one pass (fixed order), which is what lets
+// gfx.js guarantee that no two planets anywhere on the site look the same.
+let gfxLooksDealt = false;
+function dealGfxLooks(){
+  gfxLooksDealt = true;
+  if (typeof GFX.assignLooks !== "function") return;
+  const all = [], info = [];
+  ROOMS.forEach((room, ri) => room.targets.forEach(t => {
+    all.push(t);
+    info.push(Object.assign(gfxTargetInfo(t), { room: ri }));
+  }));
+  const looks = GFX.assignLooks(info);
+  all.forEach((t, i) => { t._gfx = looks[i] || null; });
+}
+function gfxSpec(t){
+  if (!gfxLooksDealt) dealGfxLooks();
+  if (t._gfx === undefined) t._gfx = GFX.describe(gfxTargetInfo(t)) || null;
+  return t._gfx;
+}
+
+function drawPlanetLabel(px, py, r, t){
+  // Planet labels - pre-rendered sprite, one drawImage per frame
+  ensureLabelSprite(t);
+  const ls = t._labelSprite;
+  const s = t._labelScale || 1;
+  uictx.drawImage(ls.canvas, px - (ls.w * s) / 2, py + r + 4, ls.w * s, ls.h * s);
+}
+
 function drawTargetPlanet(x,y,t, hovered, now){
   const r = targetRadius(t);
-  drawPlanetHalo(x,y,t,r,now);
   const j = jitterFor(t);
   const px = x + j.x, py = y + j.y;
+
+  // ---- WebGL path: lit sphere / spiral galaxy drawn on the layer below ----
+  if (gfxFrame) {
+    const hv = t._hv || 0;
+    t._hv = hv + ((hovered ? 1 : 0) - hv) * gfxHoverA;
+    const spec = gfxSpec(t);
+    const drawn = (t.kind === "galaxy")
+      ? GFX.galaxy(px, py, r, spec, t._hv)
+      : GFX.planet(px, py, r, spec, t._hv);
+    if (drawn) {
+      if (t.beltPoints) drawAsteroidBelt(px, py, t);
+      drawPlanetLabel(px, py, r, t);
+      return;
+    }
+  }
+
+  // ---- 2D fallback path ----
+  drawPlanetHalo(x,y,t,r,now);
 
   if (t.kind === "galaxy") {
     drawGalaxy(px, py, r, t, now);
@@ -3437,17 +3772,13 @@ function drawTargetPlanet(x,y,t, hovered, now){
     uictx.globalAlpha = 1;
   }
 
-  // Planet labels — pre-rendered sprite, one drawImage per frame
-  ensureLabelSprite(t);
-  const ls = t._labelSprite;
-  const s = t._labelScale || 1;
-  uictx.drawImage(ls.canvas, px - (ls.w * s) / 2, py + r + 4, ls.w * s, ls.h * s);
+  drawPlanetLabel(px, py, r, t);
 }
 
 // === Decorative Space Station (procedural Star Wars / Trek vibe) ============
 const STATION_CFG = {
   label: SITE.station?.label || "Station",
-  sprite: "", // procedural art — ignore flat PNG icon
+  sprite: "", // procedural art - ignore flat PNG icon
   px: (typeof SITE.station?.px === "number") ? SITE.station.px : 22,
   py: (typeof SITE.station?.py === "number") ? SITE.station.py : 58,
   scale: SITE.station?.scale ?? 1.35
@@ -3470,10 +3801,21 @@ function drawStation(){
   const R = STATION.r * (STATION.scale || 1) * scaleMul;
   const t = performance.now();
 
-  STATION.rot += STATION.rotSpeed;
-  STATION.ringRot += STATION.rotSpeed * 0.55;
+  STATION.rot += STATION.rotSpeed * frameK;
+  STATION.ringRot += STATION.rotSpeed * 0.55 * frameK;
   STATION.pulse = 0.5 + 0.5 * Math.sin(t * 0.0024);
 
+  // The station is a real 3D model on the ship's WebGL canvas whenever
+  // three.js is up (js/ship3d.js: _buildStation). That canvas is not under
+  // this 2D camera transform, so hand over screen coordinates.
+  const on3D = !!(window.updateStation3D && window.updateStation3D({
+    x: (x - width / 2 - cam.x) * cam.scale + width / 2,
+    y: (y - height / 2 - cam.y) * cam.scale + height / 2,
+    scale: (R / 37.8) * cam.scale,
+    visible: true
+  }));
+
+  if (!on3D) {   // ---- 2D fallback (no WebGL / three.js / reduced motion) ----
   uictx.save();
   uictx.translate(x, y);
 
@@ -3485,7 +3827,7 @@ function drawStation(){
   uictx.fillStyle = glow;
   uictx.beginPath(); uictx.arc(0, 0, R * 3.2, 0, Math.PI * 2); uictx.fill();
 
-  // outer habitat ring (DS9 / Golan vibe) — slow counter-rotate
+  // outer habitat ring (DS9 / Golan vibe) - slow counter-rotate
   uictx.save();
   uictx.rotate(STATION.ringRot);
   uictx.strokeStyle = "rgba(170,195,230,0.55)";
@@ -3603,7 +3945,7 @@ function drawStation(){
     uictx.stroke();
   }
 
-  // superlaser / sensor dish (Death Star homage — small)
+  // superlaser / sensor dish (Death Star homage - small)
   uictx.fillStyle = "#2a3548";
   uictx.beginPath(); uictx.arc(-R * 0.28, -R * 0.28, R * 0.22, 0, Math.PI * 2); uictx.fill();
   uictx.strokeStyle = "#6a7f9e";
@@ -3668,6 +4010,7 @@ function drawStation(){
   uictx.shadowBlur = 0;
 
   uictx.restore();
+  }   // ---- end of the 2D fallback body ----
 
   // label plate
   uictx.font = "700 12px 'Space Grotesk', 'Segoe UI', sans-serif";
@@ -3717,17 +4060,49 @@ function drawTargets(){
     drawTargetPlanet(x, y, t, hovered, now);
   });
 
-  // Decorative station — home room only (hidden on Solar System / room 1)
+  // Decorative station - home room only (hidden on Solar System / room 1)
   if (currentRoom === 0) drawStation();
+  else if (window.updateStation3D) window.updateStation3D({ visible: false });
 
   // pointer cursor over clickable planets (cheap: only touch DOM on change)
   if (hoveredIdx !== lastHoveredIndex) ui.style.cursor = hoveredIdx >= 0 ? "pointer" : "";
   lastHoveredIndex = hoveredIdx;
 }
+// Start the WebGL frame (sun first, planets are queued by drawTargetPlanet).
+// Also handles the hand-over if WebGL disappears mid-session.
+let _uiLastTs = 0;
+function beginGfxFrame(now){
+  const live = !!(window.GFX && GFX.ok);
+  if (gfxMode && !live) {
+    // context lost / shader failure → 2D renderer takes over, needs artwork
+    gfxMode = false;
+    try { GFX.clear(); } catch {}
+    buildPlanetTextures(TARGETS);
+  } else if (!gfxMode && live) {
+    gfxMode = true;       // context restored
+  }
+  if (!gfxMode) return false;
+
+  const dt = Math.min(100, Math.max(0, now - (_uiLastTs || now)));
+  _uiLastTs = now;
+  gfxHoverA = Math.min(1, 1 - Math.pow(0.84, (dt || 16.7) / 16.7));
+
+  updateSunPos();
+  const ok = GFX.begin({
+    w: width, h: height,
+    camX: cam.x, camY: cam.y, camScale: cam.scale,
+    time: reduceMotion ? 12 : now / 1000,   // frozen worlds for reduced motion
+    sunX: SUN.x, sunY: SUN.y
+  });
+  if (ok) GFX.sun(SUN.x, SUN.y, 30 * SUN.scale);
+  return ok;
+}
+
 function drawUI(){
   uictx.clearRect(0,0,width,height);
   if (currentRoom === 2) drawMilkyBand("milky");
   else if (currentRoom === 3) drawMilkyBand("andromeda");
+  gfxFrame = beginGfxFrame(performance.now());
   uictx.save();
   uictx.translate(width/2, height/2);
   uictx.scale(cam.scale, cam.scale);
@@ -3887,7 +4262,7 @@ function setLandingBackgroundByPlanet(t){
   const bgEl = landing.querySelector(".landing__bg");
   const glow = t?.planet?.glow || "#9fc7ff";
   const base = t?.planet?.base || "#0c1220";
-  // keep the backdrop dark — just a soft planet-coloured aura, not a colour flood
+  // keep the backdrop dark - just a soft planet-coloured aura, not a colour flood
   bgEl.style.background = `
     radial-gradient(1100px 700px at 22% 18%, ${glow}2b 0%, transparent 55%),
     radial-gradient(1300px 900px at 82% 88%, ${base}1a 0%, transparent 60%),
@@ -3945,7 +4320,7 @@ function maybeShowCompass(){
   el.className = "orbit-compass";
   el.setAttribute("role", "status");
   el.innerHTML = `
-    <p class="orbit-compass__text">Click a planet — or open <strong>Menu</strong> — to explore</p>
+    <p class="orbit-compass__text">Click a planet or open <strong>Menu</strong> to explore</p>
     <button type="button" class="orbit-compass__dismiss" aria-label="Dismiss">Got it</button>`;
   document.body.appendChild(el);
   const dismiss = () => {
@@ -4096,9 +4471,11 @@ function maybeAutopilot(){
 // ========================== LOOP ==========================
 // ADD: ultra-light jank detector -> toggles LOW_END & lowers star density
 let _jankCount = 0, _frames = 0;
+let _slowCount = 0, _gfxLowered = false, _gfxBadWindows = 0, _gfxGoodWindows = 0, _gfxRestores = 0;
 function adaptQuality(dt){
   _frames++;
   if (dt > 32) _jankCount++;                 // ~ <30fps frame
+  if (dt > 45) _slowCount++;                 // ~ <22fps frame: genuinely struggling
   if (_frames >= 120){                       // check every ~2s
     const ratio = _jankCount / _frames;
     if (!LOW_END && ratio > 0.2){            // many slow frames → lower quality
@@ -4110,6 +4487,24 @@ function adaptQuality(dt){
       document.documentElement.classList.remove("low-end");
       STAR_STEP = 1;
     }
+
+    // WebGL resolution has its own, stricter trigger. A steady 30 fps cap
+    // (battery saver, iOS Low Power Mode) trips the check above on every
+    // frame but is NOT a GPU problem - blurring the planets wouldn't help.
+    // Only drop resolution for genuinely slow frames, with hysteresis so it
+    // can't flip-flop: 2 bad windows to lower, 4 clean ones to restore, and
+    // after two restores that didn't stick it stays low.
+    if (window.GFX && GFX.setQuality){
+      const slow = _slowCount / _frames;
+      if (!_gfxLowered){
+        _gfxBadWindows = slow > 0.25 ? _gfxBadWindows + 1 : 0;
+        if (_gfxBadWindows >= 2){ _gfxLowered = true; _gfxGoodWindows = 0; GFX.setQuality(0.6); }
+      } else if (_gfxRestores < 2){
+        _gfxGoodWindows = slow < 0.03 ? _gfxGoodWindows + 1 : 0;
+        if (_gfxGoodWindows >= 4){ _gfxLowered = false; _gfxBadWindows = 0; _gfxRestores++; GFX.setQuality(1); }
+      }
+    }
+    _slowCount = 0;
     _jankCount = 0; _frames = 0;
   }
 }
@@ -4131,6 +4526,7 @@ let _lastTs = performance.now();
 function loop(){
   const now = performance.now();
   const dt = now - _lastTs; _lastTs = now;
+  frameK = Math.min(6, Math.max(0, dt) / 16.667);
 
   // apply coalesced mouse update here (1x per frame)
   if (_pendingMouse){
@@ -4152,7 +4548,7 @@ function loop(){
   adaptQuality(dt); // PATCH: adaptive perf
 
   // jank report: name the slow section instead of guessing
-  // (only when the tab is focused — background/occluded tabs are throttled
+  // (only when the tab is focused - background/occluded tabs are throttled
   // by the browser itself, which is not jank)
   if (dt > 50 && dt < 5000 && document.hasFocus() && now - perf.lastWarn > 2000){
     perf.lastWarn = now;

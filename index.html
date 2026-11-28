@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 
-  <title>Raymond van der Walt — Frontend, UE5 HUD &amp; Product UI Developer</title>
+  <title>Raymond van der Walt | Frontend, UE5 HUD &amp; Product UI Developer</title>
   <link rel="canonical" href="https://rayvdw.dev/" />
 
   <!-- Preconnects first for max effect -->
@@ -22,7 +22,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin" />
 
   <!-- Open Graph -->
-  <meta property="og:title" content="Raymond van der Walt — Frontend &amp; UE5 UI Developer" />
+  <meta property="og:title" content="Raymond van der Walt | Frontend &amp; UE5 UI Developer" />
   <meta property="og:description" content="Frontend, UE5 HUD, and product UI developer available for remote collaboration from South Africa. Explore projects and Inferno." />
   <meta property="og:type" content="website" />
   <meta property="og:image" content="https://rayvdw.dev/assets/images/og-cover.png" />
@@ -34,7 +34,7 @@
 
   <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Raymond van der Walt — Frontend &amp; UE5 UI Developer" />
+  <meta name="twitter:title" content="Raymond van der Walt | Frontend &amp; UE5 UI Developer" />
   <meta name="twitter:description" content="Frontend, UE5 HUD, and product UI developer available for remote work. Includes Inferno, a from-scratch browser FPS." />
   <meta name="twitter:image" content="https://rayvdw.dev/assets/images/og-cover.png" />
 
@@ -55,7 +55,7 @@
 
   <!-- Intro / Crawl -->
   <div class="crawl-wrapper" id="intro">
-    <div class="crawl-scroll" id="intro-scroll" tabindex="0" aria-label="Intro story — scroll to read">
+    <div class="crawl-scroll" id="intro-scroll" tabindex="0" aria-label="Intro story, scroll to read">
       <section class="crawl" aria-label="Intro crawl">
         <h1 class="title" aria-label="Raymond van der Walt">
           <span class="word">Raymond</span>
@@ -67,33 +67,34 @@
         <div class="subtitle">Frontend &amp; Game Developer</div>
 
         <p class="whisper">
-          I ship interfaces people feel — live products, Unreal HUDs, and systems
-          that stay sharp when the frame budget gets mean.
+          I build interfaces for the web and for games: live products, Unreal HUDs,
+          and UI that stays fast when the frame budget gets tight.
         </p>
 
         <p>
-          This orbit is my work: planets for products I’ve launched, rings of
-          micro-interaction craft, and one playable FPS I wrote from scratch in the browser.
+          Everything out here is my own work. Each planet is something I've built
+          or shipped, and one of them is a full FPS I wrote from scratch for the browser.
         </p>
 
         <p>
-          <span class="callout">What I care about:</span> moment-to-moment feel,
-          accessibility, and performance — polish that never costs the frame.
+          <span class="callout">What I care about:</span> how things feel to use,
+          accessibility, and performance.
         </p>
 
         <p>
-          Stack: React, TypeScript, UE5, Canvas / WebGL.
-          Proof: Whts4dinner in production, AI tools on Vercel, and Inferno — no game engine, every pixel in code.
+          I mostly work in React, TypeScript, UE5 and Canvas / WebGL.
+          Whts4dinner is live in production, a few AI tools run on Vercel,
+          and Inferno runs with no game engine at all.
         </p>
 
         <p class="whisper">
-          Pick a destination — <em>About</em>, <em>Projects</em>, <em>Arcade</em>,
-          <em>Skills</em>, or <em>Work With Me</em>. I’ll handle the jump.
+          Pick a planet to start: <em>About</em>, <em>Projects</em>, <em>Arcade</em>,
+          <em>Skills</em>, or <em>Work With Me</em>. I'll fly you there.
         </p>
 
         <p>
-          Not a résumé with better fonts.
-          <br />A world you can fly through.
+          Thanks for stopping by.
+          <br />Have a look around.
         </p>
       </section>
     </div>
@@ -121,7 +122,9 @@
   <div id="stage" class="stage" hidden>
     <!-- 3D ship renders BEHIND planets -->
     <canvas id="ship3d" class="ship3d-canvas" aria-hidden="true" width="1920" height="1080"></canvas>
-    <!-- Planets/labels canvas sits above the ship -->
+    <!-- WebGL worlds: lit planets, galaxies and the sun (js/gfx.js). Above the ship, below the labels -->
+    <canvas id="gfx-canvas" class="gfx-canvas" aria-hidden="true" width="2" height="2"></canvas>
+    <!-- Labels / station / 2D fallback canvas sits on top -->
     <canvas id="fps-canvas" aria-label="Interactive stage" width="1920" height="1080"></canvas>
 
     <!-- Accessible section navigation (populated by main.js) -->
@@ -169,7 +172,7 @@
     "projects": [
       {
         "title": "Whts4dinner.com",
-        "description": "Smart recipe finder & meal planning — live production product.",
+        "description": "Smart recipe finder and meal planner. Live in production.",
         "requirements": ["React", "TypeScript", "OAuth", "Supabase", "Vercel"],
         "tech": ["React", "TypeScript", "Tailwind"],
         "links": [{ "label": "Live", "href": "https://whts4dinner.com" }]
@@ -196,7 +199,7 @@
         "links": [{ "label": "Live", "href": "https://mini-sme-elizes-canteen.vercel.app" }]
       },
       {
-        "title": "Will Tool — Dynamic PDF Builder",
+        "title": "Will Tool: Dynamic PDF Builder",
         "description": "Schema-driven forms that output legally formatted PDFs.",
         "requirements": ["React", "TypeScript", "PDF"],
         "tech": ["React", "TypeScript", "PDF"],
@@ -393,7 +396,7 @@
         "hero": true
       },
       {
-        "name": "Unreal Engine — Creating Widgets for UI",
+        "name": "Unreal Engine: Creating Widgets for UI",
         "issuer": "Udemy",
         "year": "",
         "link": "assets/docs/certs/Unreal Engine Creating Widgets for UI.pdf",
@@ -404,7 +407,7 @@
         "hero": true
       },
       {
-        "name": "Unreal Engine 5 C++ — The Ultimate Game Developer Course",
+        "name": "Unreal Engine 5 C++: The Ultimate Game Developer Course",
         "issuer": "Udemy",
         "year": "",
         "link": "assets/docs/certs/UE5 C++ The Ultimate Game Dev Course.pdf",
@@ -499,7 +502,7 @@
     },
 
     "services": {
-      "intro": "I design and build interfaces that feel expensive — live products, Shopify storefronts, Unreal HUDs, and performance-minded web apps. Pick an outcome; every engagement is scoped to the work.",
+      "intro": "I design and build interfaces that feel premium: live products, Shopify storefronts, Unreal HUDs and fast web apps. Every job is scoped and quoted on its own.",
       "tiers": [
         {
           "name": "Shopify storefronts",
@@ -515,7 +518,7 @@
         {
           "name": "Ship a live product",
           "price": "Scoped quote",
-          "tagline": "Idea → production on a clear timeline.",
+          "tagline": "From idea to production on a clear timeline.",
           "features": [
             "Landing or multi-page product UI",
             "Mobile-first, fast-loading delivery",
@@ -527,7 +530,7 @@
           "name": "UE5 HUD & menu systems",
           "price": "Scoped quote",
           "featured": true,
-          "tagline": "Game UI that speaks the same language as game state.",
+          "tagline": "Game UI that stays in sync with game state.",
           "features": [
             "UMG / CommonUI architecture",
             "Diegetic HUDs, menus, input mapping",
@@ -536,7 +539,7 @@
           ]
         },
         {
-          "name": "Performance & craft pass",
+          "name": "Performance & polish pass",
           "price": "Let's talk",
           "tagline": "Make an existing product feel sharper.",
           "features": [
@@ -548,7 +551,7 @@
         }
       ],
       "includes": ["Responsive design", "Performance budget", "Accessibility pass", "Deployment", "2 weeks post-launch support"],
-      "note": "Quotes in USD or ZAR after a short scope call — no fixed menu prices on the orbit."
+      "note": "Quotes are in USD or ZAR after a short scope call. There are no fixed prices listed here."
     },
 
     "links": {
@@ -599,7 +602,7 @@
   {
     "@context":"https://schema.org",
     "@type":"WebSite",
-    "name":"Raymond van der Walt — Frontend & UE5 UI Portfolio",
+    "name":"Raymond van der Walt | Frontend & UE5 UI Portfolio",
     "url":"https://rayvdw.dev/",
     "description":"Hire-focused portfolio for frontend, UE5 HUD, and product UI work, featuring shipped projects and Inferno.",
     "publisher":{"@type":"Person","name":"Raymond van der Walt"}
@@ -648,7 +651,7 @@
       // Keep UMD for ship3d.js compatibility; newer build reduces WebGL1 spam.
       load('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js', function () {
         load('https://unpkg.com/three@0.160.0/build/three.min.js', function () {
-          console.warn('[Three.js] Could not load from any CDN — the 3D ship will not render, the rest of the site still works.');
+          console.warn('[Three.js] Could not load from any CDN. The 3D ship will not render, the rest of the site still works.');
         });
       });
     })();
@@ -668,11 +671,14 @@
     }
   </script>
 
-  <!-- Analytics (CDN — more reliable on static/custom-domain setups) -->
+  <!-- Analytics (CDN - more reliable on static/custom-domain setups) -->
   <script>
     window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
   </script>
   <script defer src="https://cdn.vercel-insights.com/v1/script.js"></script>
+
+  <!-- WebGL worlds layer (must load before main.js; main.js falls back to 2D without it) -->
+  <script src="js/gfx.js" defer></script>
 
   <!-- Main logic -->
   <script src="js/main.js" defer></script>
@@ -680,7 +686,7 @@
   <noscript>
     <div style="color:#eef2ff; position:fixed; inset:0; display:grid; place-items:center; background:#04050b; margin:0; text-align:center; padding:24px; font-family:system-ui,sans-serif;">
       <div>
-        <h1 style="color:#ffe081">Raymond van der Walt — Frontend &amp; Game Developer</h1>
+        <h1 style="color:#ffe081">Raymond van der Walt, Frontend &amp; Game Developer</h1>
         <p>This interactive portfolio needs JavaScript. You can still browse and contact me directly:</p>
         <p>
           <a style="color:#8ad8ff" href="/about">About</a> ·

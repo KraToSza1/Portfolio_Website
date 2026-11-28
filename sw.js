@@ -1,4 +1,4 @@
-/* sw.js — PRPL-oriented service worker (v4, 2025-08-19)
+/* sw.js - PRPL-oriented service worker (v4, 2025-08-19)
    Goals:
    - Fast first paint w/ navigation preload + shell fallback
    - Smart runtime caching (SWR) for CSS/JS/images; cache-first for fonts/planet art
@@ -6,7 +6,7 @@
    - Clean versioned caches + opt-in skipWaiting via postMessage
 */
 
-const VERSION  = "2026-09-23-v32";
+const VERSION  = "2026-11-28-v33";
 const PRECACHE = `rvdw-precache-${VERSION}`;
 const RUNTIME  = `rvdw-runtime-${VERSION}`;
 const DEBUG    = false;
@@ -19,6 +19,7 @@ const PRECACHE_URLS = [
   "",
   "index.html",
   "css/style.css",
+  "js/gfx.js",
   "js/main.js",
   "js/ship3d.js",
   "assets/images/about/raymond.png",
@@ -124,7 +125,7 @@ self.addEventListener("fetch", (event) => {
       } catch {
         // Minimal offline doc
         return new Response(
-          "<!doctype html><meta charset=utf-8><title>Offline</title><h1>Offline</h1><p>Content isn’t cached yet.</p>",
+          "<!doctype html><meta charset=utf-8><title>Offline</title><h1>Offline</h1><p>Content isn't cached yet.</p>",
           { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
         );
       }
@@ -153,7 +154,7 @@ self.addEventListener("fetch", (event) => {
     if (url.pathname.includes("/assets/planets/") && req.destination === "image") {
       event.respondWith((async () => {
         const response = await cacheFirst(req).catch(() => null);
-        // async trim; don’t block response
+        // async trim; don't block response
         event.waitUntil(trimCache("/assets/planets/", 10));
         if (response) return response;
         // Inline data URL fallback (no extra fetch)

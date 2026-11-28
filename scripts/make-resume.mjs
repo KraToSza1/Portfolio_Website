@@ -11,7 +11,7 @@ const doc = new PDFDocument({
   size: "A4",
   margins: { top: 42, bottom: 42, left: 48, right: 48 },
   info: {
-    Title: "Raymond van der Walt — Resume",
+    Title: "Raymond van der Walt Resume",
     Author: "Raymond van der Walt",
     Subject: "Frontend & Game Developer",
   },
@@ -64,7 +64,7 @@ hr();
 // Summary
 section("Summary");
 doc.fillColor(ink).font("Helvetica").fontSize(9.8).text(
-  "Developer focused on cinematic UI and interactive systems — shipping production React products and Unreal Engine 5 HUDs that stay sharp at 60fps. Co-founder of Whts4dinner.com with my beautiful partner. Comfortable owning UI end-to-end: design collaboration, implementation, performance budgets, and accessibility.",
+  "Developer focused on cinematic UI and interactive systems. I ship production React products and Unreal Engine 5 HUDs that hold 60fps. Co-founder of Whts4dinner.com with my beautiful partner. Comfortable owning UI from start to finish: design collaboration, implementation, performance budgets, and accessibility.",
   { width: pageW, lineGap: 2 }
 );
 
@@ -84,27 +84,27 @@ skills.forEach(([label, value]) => {
 
 // Experience
 section("Experience");
-job("Founder & Developer — Whts4dinner.com", "2025 – Present", [
+job("Founder & Developer, Whts4dinner.com", "2025 - Present", [
   "Designed, built, and shipped a live meal-planning web app with my beautiful partner.",
-  "Production product at whts4dinner.com — React, TypeScript, Supabase, Vercel.",
+  "In production at whts4dinner.com. Built with React, TypeScript, Supabase, and Vercel.",
 ]);
-job("Product Engineer — QuotePilot, ForgeQuest AI, StorIQ, MiniSME, Will Tool", "2025 – Present", [
+job("Product Engineer: QuotePilot, ForgeQuest AI, StorIQ, MiniSME, Will Tool", "2025 - Present", [
   "Shipped AI/SME web tools and location SEO tooling end-to-end on Vercel.",
   "Built schema-driven PDF generation, canteen ordering UX, and Unreal learning quests.",
 ]);
-job("Frontend & Game Developer", "2022 – 2025", [
+job("Frontend & Game Developer", "2022 - 2025", [
   "Built cinematic mission HUDs, ARPG menu systems, and CommonUI flows in UE5.",
   "Delivered performance-first web experiences with React, TypeScript, and WebGL/Canvas.",
   "Collaborated with design to wire UI to real game/product state, not static mockups.",
 ]);
-job("Web Developer", "2020 – 2022", [
+job("Web Developer", "2020 - 2022", [
   "Developed responsive web applications and dynamic form flows with React, TypeScript, and Node.js.",
 ]);
 
 // Selected work
 section("Selected Work");
 const projects = [
-  ["Whts4dinner.com", "Smart recipe finder & meal planning — live production product."],
+  ["Whts4dinner.com", "Smart recipe finder and meal planner. Live in production."],
   ["QuotePilot AI", "Lead, quote & follow-up PWA for service SMEs."],
   ["ForgeQuest AI", "Personalized Unreal learning through build/break/fix quests."],
   ["StorIQ Location SEO Builder", "Facility location page production cockpit."],
@@ -112,13 +112,13 @@ const projects = [
 ];
 projects.forEach(([name, desc]) => {
   doc.fillColor(ink).font("Helvetica-Bold").fontSize(9.5).text(name, { continued: true });
-  doc.font("Helvetica").fillColor(muted).text(` — ${desc}`);
+  doc.font("Helvetica").fillColor(muted).text(`: ${desc}`);
   doc.moveDown(0.12);
 });
 
 // Education
 section("Education & Learning");
-doc.fillColor(ink).font("Helvetica-Bold").fontSize(9.8).text("Higher Certificate in Web and Mobile Development — IIE");
+doc.fillColor(ink).font("Helvetica-Bold").fontSize(9.8).text("Higher Certificate in Web and Mobile Development, IIE");
 doc.fillColor(muted).font("Helvetica").fontSize(9.2).text(
   "The Independent Institute of Education. Continuous learning via Udemy UE5 C++/UI tracks and shipped product work."
 );
