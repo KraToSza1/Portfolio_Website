@@ -1,7 +1,7 @@
 // js/arcade.js - "INFERNO" - a complete retro FPS built from scratch.
 // Raycast renderer (DDA, textured walls, sliding doors, sprite billboards,
-// per-column z-clipping) + full game: title screen, 4 weapons (incl. BFG),
-// 15 enemy types incl. a boss, themed props, secret alcoves, armor, themed floors, projectiles, barrels,
+// per-column z-clipping) + full game: title screen, 6 weapons (incl. BFG),
+// 19 enemy types incl. a boss, themed props, secret alcoves, armor, themed floors, projectiles, barrels,
 // keycards, auto + locked doors, pickups, particles, minimap, synth sound,
 // score/tally screens, persistent hi-score, 5 themed levels.
 // Gun viewmodels: procedural Doom-style weapons (pistol/shotgun/plasma/BFG).
@@ -23,166 +23,204 @@
   //          W shotgun · Q plasma · Y BFG · n chainsaw · m rocket · e berserk
   //          p rapid-fire mod · x spread mod · l lifesteal mod · z mine pack
   //          B exploding barrel · props: t r i u f
+  // Every level is checked by a flood fill before it ships: all keys, doors,
+  // items and monsters reachable, the main route free of secrets, and enough
+  // ammunition on the map for what lives there. Rows must all be one width.
   const LEVELS = [
+    // A crashed-in supply base. Blue key in the cargo hold, red key behind the reactor, out through the airlock.
     {
       "name": "E1: STEEL HANGAR",
       "theme": "hangar",
-      "par": 100,
+      "par": 170,
       "rows": [
-        "##############################",
-        "#P........#........#........h#",
-        "#..n......D........D....E..A.#",
-        "#....r....#...B....#.........#",
-        "#.........#........#...h.v...#",
-        "####D######........#####D#####",
-        "#.....#....#.......#....a....#",
-        "#..W..D....#.......D.........#",
-        "#..r..#....#.......#....E....#",
-        "#.....#..B.#.......#....r....#",
-        "#.....#....#...h...#...pB....#",
-        "#######....#.......######....#",
-        "#.....#....D.....E.....R...h.#",
-        "#..E..#....#..B..........E...#",
-        "#.....%....#.....H........a..#",
-        "#.....#....#!...s...........X#",
-        "#..a..D....#....##############",
-        "#..B..#....#....#..k....r....#",
-        "####D##....#....########D#####",
-        "#....E....C....A....E....U...#",
-        "#....L.....H....A...F....R...#",
-        "#....##*##.....E.....L....J..#",
-        "#....#ca.#...................#",
-        "##############################"
+        "TTTTTTTTTTTTTTTTTTTXTTTTTTTTTTTTTTTTTTTT",
+        "Tn.*.....r.T...............TE.T.....T.ET",
+        "Tv.T.......T.R.........R...T..D..k..D..T",
+        "TTTT...MM..T...MM.....MM...TA.TTT!TTT.AT",
+        "T......MM..T...MM.....MM...TTTT.....TTTT",
+        "T..a.......T......h...s....T.C.......C.T",
+        "T.....E....T...............T....~~~....T",
+        "T.MM......sT....E.....E....T...~MMM~...T",
+        "T.MM..A....T...............T...~MMM~...T",
+        "T......h...TTTTTTTTGTTTTTTTT....~~~....T",
+        "T......E...T...............T...........T",
+        "TTTTTDTTTTTT.M...........M.T.B...U...B.T",
+        "T.......E..T......E........=...........T",
+        "T.MM....MM.T...............T..h..a..s..T",
+        "T..........T.....MMMMM.....TTTTTTTTTTTTT",
+        "T...v......D..H..MMMMM..H..TTTTTTTEAETTT",
+        "T.MM....MM.T...............TTTTTTTTDTTTT",
+        "T......A...T......E...C....T..MM....MbMT",
+        "T.h....s...T...............T..MM....M!MT",
+        "TTTTDTTTTTTT.M...........M.T....r......T",
+        "T........E.T......a.h......T.R...MM....T",
+        "T..........TTTTTTTTDTTTTTTTT.....MM..R.T",
+        "T..MM......T...............T.r.......r.T",
+        "T..MM...B..D.W..A.....H....D...B.......T",
+        "T.P......r.T...............T.......MM..T",
+        "T......a...TTTTT*TTTTTTTTTTT.s.....MM.hT",
+        "T..........TTTT.v.TTTTTTTTTT....a...a..T",
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
       ]
     },
+    // A drowned valley. Yellow key in the cult camp opens the sunken temple; the Swamp Lord holds the red key.
     {
       "name": "E2: THE BLACK MIRE",
       "theme": "swamp",
-      "par": 140,
+      "par": 230,
       "rows": [
-        "################################",
-        "#P......#...........#.........h#",
-        "#.......D...........D.....A....#",
-        "#...t...#....B.t....#.....v..k.#",
-        "#.......#....E......#.....H....#",
-        "####D########....##########D####",
-        "#.....#....s.t......#....t..b..#",
-        "#..s..=....#....F...D....a.....#",
-        "#..E..#..t.#...A....#....E.....#",
-        "#.t...#....#...SS...#....t.....#",
-        "####D##....#.......######D######",
-        "#....#..e..#....B..#......C....#",
-        "#..C.D...t.#.......#....t......#",
-        "#....#..h..#...E...#....s......#",
-        "#..a.#..h..#..~.~..####D########",
-        "####D#######..F.t..#.........h.#",
-        "#......E..#....#...D....H......#",
-        "#..h......D....#...#....t......#",
-        "#....t.t..#....#...#....x......#",
-        "#...B..E..#....#...#..a........#",
-        "###########G########.#######X###",
-        "#....E.....C....1...E....A....##",
-        "#....R....H..t..E.....F.......##",
-        "#....##*##..h~..A..........v...#",
-        "#....#cv.#.....................#",
-        "################################"
+        "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+        "S.........SSS..h..t.....SSSS#....k....@#",
+        "S.P.......SS...L.........SSS#..........#",
+        "S....t....S......SS....L...S#..#....#..#",
+        "S.........D......SS........S#..~....~..#",
+        "S..a......S..t.......n....SS#..........#",
+        "S......h..SS......E..s.t..SS#....1.....#",
+        "S.........SSSS...E.......SSS#..........#",
+        "SSSSSGSSSSSSSSSSSSSDSSSSSSSS#..#....#..#",
+        "S.........SS...............S#.J......J.#",
+        "X......$..S...J..a......L...#..........#",
+        "S..h...s..S.................#...h..s...#",
+        "S.........S....~~~~~~~~~....#..........#",
+        "SSSSSSSSSSS....~.......~....#####D######",
+        "S.........S..F.~..p.v..~.F..#..........#",
+        "S.I..y..I.S....~...!...~....#.I......I.#",
+        "S.........S....~~~~.~~~~....#...#..#...#",
+        "S....f....D.................#..........#",
+        "S.C.....s.S..t....s......t..+..........#",
+        "S..##.....S...~~.......~~...#...#..#...#",
+        "S..##..I..SS..~~...L...~~..S#.s......v.#",
+        "S.a.......SSS...h.........SS#....h.....#",
+        "SSSSSDSSSSSSSSSSSSSDSSSSSSSS############",
+        "S..............~~..............SSSSSSSSS",
+        "S..H....~~....~~~~.......g.....S......SS",
+        "S.......~~.....~~...e..g.......*..l.s.SS",
+        "S.~~...a..................A....S......SS",
+        "S.~~~....H...~~~........g...s..SSSSSSSSS",
+        "S..~..........~....h...........SSSSSSSSS",
+        "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"
       ]
     },
+    // A crypt. Blue key in the ossuary, plasma rifle and yellow key in the chapel, then the presses and the Bone Warden.
     {
       "name": "E3: BONE CATACOMBS",
       "theme": "dungeon",
-      "par": 170,
+      "par": 290,
       "rows": [
-        "##################################",
-        "#P.......#.........h........#....#",
-        "#........D.........A........D....#",
-        "#..R..i..#...B.......B......#..O.#",
-        "#........#......F...........#..k.#",
-        "#####D########......#########D####",
-        "#.......#....s...a.....#....y....#",
-        "#..s....+....#.........#.....a...#",
-        "#..O..i.#....#...F.....#.....C...#",
-        "#.......#....#...A.....#....i....#",
-        "#####D#######.........###D########",
-        "#.....#%....#...H...#...#...A....#",
-        "#..C..#.<...#.......#...#.....R..#",
-        "#.....D.....#..Q....#...D........#",
-        "#..a..#.....#..v.c..#...#.....s..#",
-        "#####D#######..F....#####D########",
-        "#...m......#........#....E.....h.#",
-        "#..h..R....D...B....#....#..l....#",
-        "#..........#........#....#>..c...#",
-        "#..B..E....#...F....#....#......X#",
-        "############G########.######D#####",
-        "#....E.....A....@..O.....F......##",
-        "#......L....N..I.H....O....L.2..##",
-        "#....##*##..$..R.....A.....o.....#",
-        "#....#ac.#.......................#",
-        "##################################"
+        "###################X####################",
+        "#@.*.........#............#.y....c.....#",
+        "####.K....u..#.M...k....M.#...C....C...#",
+        "#....b.......#.M........M.########D#####",
+        "#..A......A..#.F........F.####.MMM.#####",
+        "#..##....##..#.....2......#N.D.MQM.D.O##",
+        "#..##....##..#.I........I.####.M!M.#####",
+        "#............#..M......M..#............#",
+        "#.H........H.#...h....s...#.MM......MM.#",
+        "#............######D#######....c.......#",
+        "#..##....##..#####....#####.MM......MM.#",
+        "#..##.i..##..#####^^^^#####............#",
+        "#.....I......#####....#####.MM..F...MM.#",
+        "#....E..E....#####^^^^#####............#",
+        "#.a...s....h.#####....#####..I..h...I..#",
+        "#............#####....#####............#",
+        "######D############+#############=######",
+        "######.###I.##.A###.###A.###.I###.######",
+        "######.###D####D###.###D#####D###.######",
+        "#............#............#............#",
+        "#....E..a....!....H..s....!.....E..h...#",
+        "#..A.........#.......I....#.........A..#",
+        "##########D####D###.###D#####D##########",
+        "##########H.##.E###.###E.###.H##########",
+        "###################D####################",
+        "#..........#...............#############",
+        "#..MM...s..#..i.........i..##.........##",
+        "#..E...E...D...............##.$..l..v.##",
+        "#.z....MM..#......a.h......##....c..c.##",
+        "#......MM.h#.......P.......##.........##",
+        "#.a........#...............#############",
+        "########################################"
       ]
     },
+    // A foundry. A lift reaches the control room (blue key, rockets); the Slag Titan holds the red key in the furnace core.
     {
       "name": "E4: SLAG FOUNDRY",
       "theme": "foundry",
-      "par": 200,
+      "par": 330,
       "rows": [
-        "##################################",
-        "#P.........#.......C...........h.#",
-        "#...U......D.........A...........#",
-        "#..........#....#####............#",
-        "#..s.......#....#...c......v.....#",
-        "#####D######....####.............#",
-        "#..c.......#...........R......s..#",
-        "#..U.......=..C....U.............#",
-        "#.....A....#.....H...............#",
-        "############......h.......########",
-        "#....E...........f.....L....b.s..#",
-        "#MM..~.f..............MM.....c...#",
-        "#..a.....A...........R......^....#",
-        "#........B...F...F...B......^....#",
-        "##########...........#.........h.#",
-        "#MM...........@..N...#.......c...#",
-        "#....H.....A...x.....%....F....s.#",
-        "#####D######....######...........#",
-        "#....s..h.F....c........z.....a..#",
-        "#....N.......$.....L....R........#",
-        "#....L..g......H....A...3....J...#",
-        "#.............~.................X#",
-        "#....##*##.....o.........k.......#",
-        "#....#ca.#.......................#",
-        "##################################"
+        "MMMMMXMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+        "M.........M.................M.h......v.M",
+        "M..H...H..M..MMM..C..MMM....M....k.....M",
+        "M^^^^^^^^^M.....m..b........M..........M",
+        "M.........M..R...........R..M.~~....~~.M",
+        "M^^^^^^^^^M......K..........M.~~....~~.M",
+        "M.........M....MM.....MM....M..........M",
+        "M^^^^^^^^^M.>...............M....3.....M",
+        "M.........M......c...h...s..M..........M",
+        "M....K....M.................M.~~....~~.M",
+        "MMMMMGMMMMMMMMMMMMMMMMMMMMMMM.~~....~~.M",
+        "M.........M<......~~~.......M..........M",
+        "M..MM.....M.......~~~...N...M..U....U..M",
+        "M..MM..a..M...E.........E...M..........M",
+        "M.........M.......~~~.......M..M....M..M",
+        "M.........M..B....~~~....R..M.R......R.M",
+        "M.P.......D.......~~~.......=..........M",
+        "M.........M..E....~~~....R..M..M....M..M",
+        "M....B....M.......~~~..B....M.h......s.M",
+        "M..MM.....M...H.........H...M....o.....M",
+        "M..MM..h..M.......~~~.......M.c......c.M",
+        "M.........M..s.h..~~~....a..M..........M",
+        "MMMMMDMMMMMMMMDMMMMMMMMMDMMMMMMMMMMMMMMM",
+        "M.........M........h........M..........M",
+        "M.MM...s..M..~~~.....~~~....M..MM..MM..M",
+        "M.MM......M..~~~..O..~~~..N.M..MM..MM..M",
+        "M.........D......~.~........D..........M",
+        "M..E.U.E..M..H...~e~....H...M.I..K...I.M",
+        "M.........M......~.~........M..........M",
+        "M.v..a..z.%..~~~.....~~~..O.M.o.#####..M",
+        "M.........M..~~~..o..~~~....M...*.x.#.hM",
+        "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"
       ]
     },
+    // The last climb. Both vault keys open the gate, the BFG waits behind it, and the Cinder King beyond. No exit: kill him.
     {
       "name": "E5: THRONE OF CINDER",
       "theme": "throne",
-      "par": 260,
+      "par": 400,
       "rows": [
-        "##################################",
-        "#P.........#.......C...........h.#",
-        "#...U......D.........A...........#",
-        "#..........#....#####............#",
-        "#..s.......#....#...c......v.....#",
-        "#####D######....####.............#",
-        "#..c.......#...........R......s..#",
-        "#..U.......D..C....O.............#",
-        "#.....A....#.....H...............#",
-        "############......h.......###D####",
-        "#Y..c.#..........................#",
-        "#.....#MM......A.l......MM...c...#",
-        "#..a..=..........................#",
-        "########...B...F.Z.F...B.........#",
-        "#......^......#.....#..........h.#",
-        "#MM.<...g.....#.....#........c...#",
-        "#.........^...#.....#.......b..s.#",
-        "#####+#####...#######............#",
-        "#....s..h.F....c..........y....a.#",
-        "#....N...!........L....R....>....#",
-        "#......I.......N.......H....K....#",
-        "#....u.....E.....A..z.....V...u..#",
-        "#....##*##.....R.....A...........#",
-        "#....#vc.#.......................#",
-        "##################################"
+        "########################################",
+        "#######..........................#######",
+        "######....V..................V....######",
+        "#####.....#..................#.....#####",
+        "####......#........Z.........#......####",
+        "####...~~......................~~...####",
+        "####...~~......#........#......~~...####",
+        "####................................####",
+        "####...~~......#........#......~~...####",
+        "####...~~......................~~...####",
+        "#####.....#..................#.....#####",
+        "######...h......c......c......h...######",
+        "#######..........................#######",
+        "###################++###################",
+        "################.c....h.################",
+        "################..Y..c..################",
+        "###################==###################",
+        "#..........#...E........E...#..........#",
+        "#.O......I.#.#..~......~..#.#.R..~~..R.#",
+        "#..##..##..#....~..K...~....#....~~....#",
+        "#...E..E...#.#..~......~..#.#...I..I...#",
+        "#.b........D..H....N.....H..D........y.#",
+        "#..........#.#..~......~..#.#..........#",
+        "#..##..##..#....~...K..~....#....~~....#",
+        "#.N..h...I.#.#..~......~..#.#.V..~~..K.#",
+        "#..........#..I..........I..#...s..c...#",
+        "###################DD###################",
+        "#..........#................#..........#",
+        "#.s..c..o..#..f..........f..#.h..h..v..#",
+        "#..........D................D..........#",
+        "#.MM....MM.#......a..h......#.MM....MM.#",
+        "####.s...v.#.......P........#.z..o...e.#",
+        "#l.*....a..#................#..........#",
+        "########################################"
       ]
     }
   ];
@@ -251,7 +289,7 @@
               pal: { body: "#4a2010", skin: "#7a3a18", eye: "#ff9040" } },
     ogre:   { hp: 140, sp: 0.9,  scale: 1.45, mdmg: [20, 28], mrange: 1.25, score: 350,
               pal: { body: "#3a3020", skin: "#6a5840", eye: "#ffe08a" } },
-    jelly:  { hp: 36,  sp: 1.1,  scale: 0.92, mdmg: [6, 10],  mrange: 0.85, score: 180,
+    jelly:  { hp: 36,  sp: 1.1,  scale: 0.92, mdmg: [6, 10],  mrange: 0.85, score: 180, hover: 0.13,
               ranged: { cd: 1.4, speed: 3.2, dmg: [8, 14], hold: 4.0 },
               pal: { body: "#1a4030", skin: "#3a9060", eye: "#b0ff80" } },
     arachnid: { hp: 20, sp: 3.4, scale: 0.72, mdmg: [7, 12], mrange: 0.8, score: 130,
@@ -491,354 +529,968 @@
     return { light: light, dark: [null].concat(light.slice(1).map(darken)) };
   }
 
-  // demon frames: 0/1 walk, 2 attack, 3 pain, 4 dead - Doom-style pixel creatures
-  function buildDemon(pal, opts) {
-    opts = opts || {};
-    const horns = opts.horns !== false;
-    const spikes = !!opts.spikes;
-    const bulk = !!opts.bulk;
-    function frame(pose) {
-      return mkTex(TEX, function (g) {
-        const shade = function (c, a) {
-          g.fillStyle = c; g.globalAlpha = a == null ? 1 : a;
-        };
-        if (pose === 4) {
-          // bloody puddle + crumpled corpse
-          shade("#2a0a08"); g.beginPath(); g.ellipse(32, 58, 22, 5, 0, 0, 7); g.fill();
-          shade("#5a1010", 0.7); g.beginPath(); g.ellipse(32, 57, 14, 3.5, 0, 0, 7); g.fill();
-          shade(pal.body); g.beginPath(); g.ellipse(30, 52, 14, 7, -0.2, 0, 7); g.fill();
-          shade(pal.skin); g.beginPath(); g.ellipse(38, 48, 7, 6, 0.4, 0, 7); g.fill();
-          shade("#d8c9a8");
-          g.beginPath(); g.moveTo(20, 50); g.lineTo(14, 40); g.lineTo(24, 47); g.fill();
-          g.beginPath(); g.moveTo(44, 50); g.lineTo(52, 42); g.lineTo(42, 48); g.fill();
-          shade("#8a1a12", 0.85); g.fillRect(26, 50, 3, 2); g.fillRect(34, 53, 4, 2);
-          g.globalAlpha = 1; return;
-        }
-        const bodyC = pose === 3 ? "#c98a7a" : pal.body;
-        const skinC = pose === 3 ? "#e8b0a0" : pal.skin;
-        const dark = "#1a0806";
-        const mid = "#3a1410";
+  // ============================ MONSTER ART ============================
+  // Every monster is painted in code, in the same 64-unit space as the rest of
+  // the art: feet on y = 60, light from the upper left, and a dark ink line
+  // round each form so it reads against any wall. Each type has its own
+  // drawing; nothing is a recolour of something else.
+  const SPR = (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) ? 160 : 256;
+  const INK = "rgba(10,5,8,0.88)";
+  const BONE = "#e6dcc2";
+  const TAU = 6.2832;
+  let mDead = false;               // true while a corpse is painted: eyes go dark, glows go out
 
-        // shadow
-        shade("rgba(0,0,0,0.35)"); g.beginPath(); g.ellipse(32, 61, 12, 3, 0, 0, 7); g.fill();
+  // lighter (k > 0) or darker (k < 0) version of a #rrggbb colour
+  function mTint(hex, k) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = n >> 16 & 255, gg = n >> 8 & 255, b = n & 255;
+    if (k < 0) { const f = 1 + k; r *= f; gg *= f; b *= f; }
+    else { r += (255 - r) * k; gg += (255 - gg) * k; b += (255 - b) * k; }
+    return "rgb(" + (r | 0) + "," + (gg | 0) + "," + (b | 0) + ")";
+  }
+  function mRgba(hex, a) { return "rgba(" + hexRgb(hex) + "," + a + ")"; }
+  function mInk(g) { g.lineWidth = 0.7; g.strokeStyle = INK; g.stroke(); }
 
-        // legs with muscle bands
-        const legY = pose === 1 ? [44, 48] : pose === 2 ? [46, 46] : [46, 48];
-        shade(mid); g.fillRect(23, legY[0], 8, 16); g.fillRect(33, legY[1], 8, 16);
-        shade(bodyC); g.fillRect(24, legY[0] + 1, 6, 14); g.fillRect(34, legY[1] + 1, 6, 14);
-        shade(dark); g.fillRect(24, legY[0] + 6, 6, 2); g.fillRect(34, legY[1] + 8, 6, 2);
-        // hooves / claws
-        shade("#0c0504"); g.fillRect(23, 58, 8, 3); g.fillRect(33, 58, 8, 3);
-        shade("#d8c9a8"); g.fillRect(22, 59, 2, 3); g.fillRect(30, 59, 2, 3); g.fillRect(32, 59, 2, 3); g.fillRect(40, 59, 2, 3);
-
-        // torso
-        const tw = bulk ? 16 : 13, th = bulk ? 17 : 15;
-        shade(dark); g.beginPath(); g.ellipse(32, 37, tw + 1, th + 1, 0, 0, 7); g.fill();
-        shade(bodyC); g.beginPath(); g.ellipse(32, 36, tw, th, 0, 0, 7); g.fill();
-        // belly highlight + rib shadows
-        shade(skinC, 0.35); g.beginPath(); g.ellipse(32, 38, tw * 0.55, th * 0.55, 0, 0, 7); g.fill();
-        shade(dark, 0.45);
-        g.fillRect(24, 30, tw * 1.2, 1.5); g.fillRect(25, 35, tw * 1.1, 1.2); g.fillRect(26, 40, tw, 1.2);
-        // chest scars / scales
-        shade("#0a0403", 0.5);
-        for (let i = 0; i < 5; i++) g.fillRect(27 + (i % 3) * 3, 28 + i * 3, 2, 2);
-        if (spikes) {
-          shade(mid);
-          g.beginPath(); g.moveTo(32, 20); g.lineTo(28, 28); g.lineTo(36, 28); g.fill();
-          g.beginPath(); g.moveTo(22, 26); g.lineTo(18, 34); g.lineTo(24, 32); g.fill();
-          g.beginPath(); g.moveTo(42, 26); g.lineTo(46, 34); g.lineTo(40, 32); g.fill();
-        }
-        g.globalAlpha = 1;
-
-        // arms
-        shade(skinC);
-        if (pose === 2) {
-          g.fillRect(10, 16, 7, 18); g.fillRect(47, 16, 7, 18);
-          shade(bodyC); g.fillRect(11, 22, 5, 4); g.fillRect(48, 22, 5, 4);
-          shade("#e8e0c8");
-          g.fillRect(8, 12, 10, 6); g.fillRect(46, 12, 10, 6);
-          // claws
-          shade("#d8c9a8");
-          for (let i = 0; i < 3; i++) {
-            g.fillRect(8 + i * 3, 10, 2, 4);
-            g.fillRect(48 + i * 3, 10, 2, 4);
-          }
-        } else if (pose === 1) {
-          g.fillRect(14, 32, 7, 16); g.fillRect(43, 28, 7, 16);
-          shade("#d8c9a8"); g.fillRect(13, 46, 3, 4); g.fillRect(49, 42, 3, 4);
-        } else {
-          g.fillRect(14, 28, 7, 16); g.fillRect(43, 32, 7, 16);
-          shade("#d8c9a8"); g.fillRect(13, 42, 3, 4); g.fillRect(49, 46, 3, 4);
-        }
-
-        // head
-        shade(dark); g.beginPath(); g.ellipse(32, 18, 11, 10, 0, 0, 7); g.fill();
-        shade(skinC); g.beginPath(); g.ellipse(32, 17, 10, 9, 0, 0, 7); g.fill();
-        // brow ridge
-        shade(bodyC); g.fillRect(23, 12, 18, 3);
-        // horns
-        if (horns) {
-          shade("#d8c9a8");
-          g.beginPath(); g.moveTo(22, 12); g.lineTo(14, 2); g.lineTo(26, 10); g.fill();
-          g.beginPath(); g.moveTo(42, 12); g.lineTo(50, 2); g.lineTo(38, 10); g.fill();
-          shade("#8a6b3a", 0.7);
-          g.beginPath(); g.moveTo(22, 12); g.lineTo(16, 5); g.lineTo(25, 10); g.fill();
-          g.beginPath(); g.moveTo(42, 12); g.lineTo(48, 5); g.lineTo(39, 10); g.fill();
-          g.globalAlpha = 1;
-        }
-        // eyes with glow
-        shade(pose === 3 ? "#fff" : pal.eye);
-        g.fillRect(26, 14, 5, 5); g.fillRect(34, 14, 5, 5);
-        shade("rgba(255,220,80,0.35)");
-        g.beginPath(); g.arc(28.5, 16.5, 5, 0, 7); g.fill();
-        g.beginPath(); g.arc(36.5, 16.5, 5, 0, 7); g.fill();
-        shade("#e33"); g.fillRect(27, 15, 2, 3); g.fillRect(35, 15, 2, 3);
-        // snarl
-        shade("#2a0a06"); g.fillRect(27, 22, 11, 4);
-        if (pose === 2) {
-          shade("#fff"); g.fillRect(28, 22, 2, 4); g.fillRect(34, 22, 2, 4);
-          shade("#c9333f"); g.fillRect(30, 24, 5, 2);
-        }
-        // cheek / jaw detail
-        shade(dark, 0.4); g.fillRect(23, 18, 3, 5); g.fillRect(39, 18, 3, 5);
-        g.globalAlpha = 1;
-        // blood / grime speckles
-        shade("#1a0806", 0.35);
-        g.fillRect(28, 32, 1, 1); g.fillRect(36, 28, 1, 1); g.fillRect(30, 42, 2, 1);
-        g.globalAlpha = 1;
-      });
+  // a rounded mass: highlight, body colour, shadowed rim
+  function mBall(g, cx, cy, rx, ry, col, rot, noInk) {
+    g.save();
+    g.translate(cx, cy);
+    if (rot) g.rotate(rot);
+    g.save();
+    g.scale(1, ry / rx);
+    const gr = g.createRadialGradient(-rx * 0.34, -rx * 0.42, rx * 0.06, 0, 0, rx * 1.04);
+    gr.addColorStop(0, mTint(col, 0.44)); gr.addColorStop(0.42, col); gr.addColorStop(1, mTint(col, -0.64));
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(0, 0, rx, 0, TAU); g.fill();
+    g.restore();
+    if (!noInk) { g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, TAU); mInk(g); }
+    g.restore();
+  }
+  // a limb: a tapered capsule shaded across its width like a cylinder
+  function mLimb(g, x0, y0, x1, y1, w0, w1, col) {
+    const a = Math.atan2(y1 - y0, x1 - x0), nx = -Math.sin(a), ny = Math.cos(a);
+    const lit = (nx * -0.6 + ny * -0.8) >= 0 ? 1 : -1;
+    const gr = g.createLinearGradient(x0 + nx * w0 * lit, y0 + ny * w0 * lit, x0 - nx * w0 * lit, y0 - ny * w0 * lit);
+    gr.addColorStop(0, mTint(col, 0.32)); gr.addColorStop(0.42, col); gr.addColorStop(1, mTint(col, -0.62));
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(x0 + nx * w0, y0 + ny * w0);
+    g.lineTo(x1 + nx * w1, y1 + ny * w1);
+    g.arc(x1, y1, w1, a + Math.PI / 2, a - Math.PI / 2, true);
+    g.lineTo(x0 - nx * w0, y0 - ny * w0);
+    g.arc(x0, y0, w0, a - Math.PI / 2, a + Math.PI / 2, true);
+    g.closePath(); g.fill(); mInk(g);
+  }
+  // any outline, filled light at the top and dark at the bottom
+  function mFill(g, y0, y1, col, path, ink) {
+    const gr = g.createLinearGradient(0, y0, 0, y1);
+    gr.addColorStop(0, mTint(col, 0.3)); gr.addColorStop(0.5, col); gr.addColorStop(1, mTint(col, -0.58));
+    g.fillStyle = gr;
+    g.beginPath(); path(); g.closePath(); g.fill();
+    if (ink !== false) mInk(g);
+  }
+  function mPoly(g, pts, col, ink) {
+    let y0 = 99, y1 = -99;
+    for (let i = 0; i < pts.length; i++) { if (pts[i][1] < y0) y0 = pts[i][1]; if (pts[i][1] > y1) y1 = pts[i][1]; }
+    mFill(g, y0, y1, col, function () {
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    }, ink);
+  }
+  function mLine(g, pts, col, w) {
+    g.strokeStyle = col; g.lineWidth = w;
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.stroke();
+  }
+  // a horn, tusk, spine or tail: wide at (x, y), curving to a point at (tx, ty)
+  function mHorn(g, x, y, tx, ty, w, bend, col) {
+    const a = Math.atan2(ty - y, tx - x), nx = -Math.sin(a), ny = Math.cos(a);
+    const mx = (x + tx) / 2 + nx * bend, my = (y + ty) / 2 + ny * bend;
+    mFill(g, Math.min(y, ty) - 1, Math.max(y, ty) + 1, col, function () {
+      g.moveTo(x + nx * w, y + ny * w);
+      g.quadraticCurveTo(mx + nx * w * 0.6, my + ny * w * 0.6, tx, ty);
+      g.quadraticCurveTo(mx - nx * w * 0.6, my - ny * w * 0.6, x - nx * w, y - ny * w);
+    });
+  }
+  function mGlow(g, x, y, r, rgb, a) {
+    if (mDead) return;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(" + rgb + "," + a + ")");
+    gr.addColorStop(0.4, "rgba(" + rgb + "," + (a * 0.38).toFixed(3) + ")");
+    gr.addColorStop(1, "rgba(" + rgb + ",0)");
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  }
+  // a glowing eye: halo, lit iris, slit pupil, a glint
+  function mEye(g, x, y, r, col, slit) {
+    g.fillStyle = "#0a0406";
+    g.beginPath(); g.ellipse(x, y, r * 1.28, r * 1.08, 0, 0, TAU); g.fill();
+    if (mDead) { mLine(g, [[x - r, y], [x + r, y]], "#3a2a2c", 0.5); return; }
+    mGlow(g, x, y, r * 3.4, hexRgb(col), 0.5);
+    const gr = g.createRadialGradient(x - r * 0.2, y - r * 0.25, 0, x, y, r);
+    gr.addColorStop(0, "#ffffff"); gr.addColorStop(0.35, mTint(col, 0.4)); gr.addColorStop(1, col);
+    g.fillStyle = gr;
+    g.beginPath(); g.ellipse(x, y, r, r * 0.84, 0, 0, TAU); g.fill();
+    if (slit !== false) { g.fillStyle = "#14060a"; g.beginPath(); g.ellipse(x, y, r * 0.2, r * 0.7, 0, 0, TAU); g.fill(); }
+    g.fillStyle = "rgba(255,255,255,0.9)";
+    g.beginPath(); g.arc(x - r * 0.36, y - r * 0.32, r * 0.2, 0, TAU); g.fill();
+  }
+  // a mouth: a dark cavity, with fangs top and bottom once it opens
+  function mMouth(g, x, y, rx, ry, n) {
+    g.fillStyle = "#120406";
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill();
+    if (ry > 2.3) { g.fillStyle = "#8a1620"; g.beginPath(); g.ellipse(x, y + ry * 0.45, rx * 0.55, ry * 0.4, 0, 0, TAU); g.fill(); }
+    if (!n) return;
+    g.fillStyle = "#f2ead6";
+    const w = rx * 1.7 / n, x0 = x - rx * 0.85, h = Math.max(1, ry * 0.75);
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const cx = x0 + i * w, dy = ry * Math.sqrt(Math.max(0, 1 - Math.pow((cx + w / 2 - x) / rx, 2)));
+      g.moveTo(cx, y - dy); g.lineTo(cx + w / 2, y - dy + h); g.lineTo(cx + w, y - dy);
+      if (ry > 2.3) { g.moveTo(cx + w * 0.25, y + dy); g.lineTo(cx + w * 0.7, y + dy - h * 0.8); g.lineTo(cx + w * 1.15, y + dy); }
     }
-    return [frame(0), frame(1), frame(2), frame(3), frame(4)];
+    g.fill();
+  }
+  // n claws fanned round direction a (radians) from a hand or foot
+  function mClaws(g, x, y, a, n, len, col) {
+    for (let i = 0; i < n; i++) {
+      const an = a + (i - (n - 1) / 2) * 0.42, c = Math.cos(an), s = Math.sin(an);
+      mPoly(g, [[x - s * 0.75, y + c * 0.75], [x + c * len, y + s * len], [x + s * 0.75, y - c * 0.75]], col);
+    }
+  }
+  function mShadow(g, w, off) {
+    if (off) return;
+    g.fillStyle = "rgba(0,0,0,0.4)";
+    g.beginPath(); g.ellipse(32, 61.2, w, 2.6, 0, 0, TAU); g.fill();
+  }
+  // a molten seam: soft glow, hot line, white core
+  function mCrack(g, pts, col) {
+    if (mDead) { mLine(g, pts, "#1a0c08", 0.9); return; }
+    mLine(g, pts, mRgba(col, 0.32), 2.6);
+    mLine(g, pts, col, 1.0);
+    mLine(g, pts, "rgba(255,246,220,0.9)", 0.35);
+  }
+  // a blade from a grip at (x, y) pointing along a
+  function mBlade(g, x, y, a, len, w, col) {
+    const c = Math.cos(a), s = Math.sin(a), nx = -s, ny = c;
+    mPoly(g, [[x + nx * w, y + ny * w], [x + c * len * 0.86 + nx * w, y + s * len * 0.86 + ny * w],
+              [x + c * len, y + s * len], [x + c * len * 0.86 - nx * w, y + s * len * 0.86 - ny * w],
+              [x - nx * w, y - ny * w]], col);
+    mLine(g, [[x + c * 1.5, y + s * 1.5], [x + c * len * 0.9, y + s * len * 0.9]], "rgba(255,255,255,0.5)", 0.35);
+    mLimb(g, x + nx * w * 2.6, y + ny * w * 2.6, x - nx * w * 2.6, y - ny * w * 2.6, 0.9, 0.9, "#8a6a2a");   // guard
   }
 
-  // WRAITH - floating spectral skull-ghost
-  function buildWraith(pal) {
-    function frame(pose) {
-      return mkTex(TEX, function (g) {
-        if (pose === 4) {
-          g.fillStyle = pal.body; g.globalAlpha = 0.35;
-          g.beginPath(); g.ellipse(32, 42, 18, 7, 0, 0, 7); g.fill();
-          g.fillStyle = "#d5f4ff"; g.globalAlpha = 0.25;
-          for (let i = 0; i < 8; i++) g.fillRect(18 + i * 4, 38 + (i % 3), 2, 2);
-          g.globalAlpha = 1; return;
-        }
-        // ambient glow
-        g.fillStyle = pal.eye; g.globalAlpha = 0.12;
-        g.beginPath(); g.arc(32, 30, 22, 0, 7); g.fill();
+  // Shared two-legged frame: legs, torso and arms in one of three poses.
+  // Returns where the hands ended up so each monster can add its own face,
+  // claws and kit. o.atk === "low" keeps the arms down while attacking.
+  function mBiped(g, o, pose) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    const cx = 32, hipY = o.hipY, lw = o.legW, sp = o.stance, ft = 59.4;
+    const kneeY = (hipY + ft) / 2;
+    const footCol = o.foot || mTint(o.body, -0.4);
+    const leg = function (s, sw) {
+      const fx = cx + s * sp, kx = fx + sw;
+      mLimb(g, cx + s * sp * 0.55, hipY, kx, kneeY, lw, lw * 0.84, o.body);
+      mLimb(g, kx, kneeY, fx + sw * 0.35, ft - 1.6, lw * 0.82, lw * 0.64, o.body);
+      mBall(g, fx + sw * 0.35 + s * lw * 0.35, ft, lw * 1.15, lw * 0.56, footCol);
+    };
+    leg(-1, st ? 2.3 : -1.1);
+    leg(1, st ? -2.3 : 1.1);
+    if (!o.noTorso) {
+      mBall(g, cx, o.torsoY, o.torsoRx, o.torsoRy, o.torso || o.body);
+      if (o.belly) {
+        g.globalAlpha = 0.5;
+        mBall(g, cx, o.torsoY + o.torsoRy * 0.2, o.torsoRx * 0.6, o.torsoRy * 0.62, o.skin, 0, true);
         g.globalAlpha = 1;
-        // wispy trailing tail with layers
-        g.fillStyle = pal.body; g.globalAlpha = 0.55;
-        g.beginPath();
-        g.moveTo(18, 28);
-        g.quadraticCurveTo(10, 50, 20 + (pose === 1 ? 5 : 0), 62);
-        g.quadraticCurveTo(32, 48, 44 - (pose === 1 ? 5 : 0), 62);
-        g.quadraticCurveTo(54, 50, 46, 28);
-        g.fill();
-        g.fillStyle = pal.skin; g.globalAlpha = 0.4;
-        g.beginPath();
-        g.moveTo(24, 32);
-        g.quadraticCurveTo(20, 52, 28, 58);
-        g.quadraticCurveTo(32, 50, 36, 58);
-        g.quadraticCurveTo(44, 52, 40, 32);
-        g.fill();
-        g.globalAlpha = 1;
-        // hooded head
-        g.fillStyle = pose === 3 ? "#c0d8e8" : pal.skin;
-        g.beginPath(); g.ellipse(32, 24, 16, 18, 0, 0, 7); g.fill();
-        // hood rim
-        g.fillStyle = pal.body; g.globalAlpha = 0.7;
-        g.beginPath(); g.ellipse(32, 14, 15, 6, 0, 0, 7); g.fill();
-        g.globalAlpha = 1;
-        g.fillStyle = "#060a10";
-        g.beginPath(); g.ellipse(32, 28, 12, 14, 0, 0, 7); g.fill();
-        // skull face
-        g.fillStyle = "#c8d8e4"; g.globalAlpha = 0.55;
-        g.beginPath(); g.ellipse(32, 28, 8, 9, 0, 0, 7); g.fill();
-        g.globalAlpha = 1;
-        // glowing eyes
-        g.fillStyle = pose === 2 ? "#fff" : pal.eye;
-        g.fillRect(24, 24, 6, 7); g.fillRect(35, 24, 6, 7);
-        g.fillStyle = "#8ad8ff"; g.fillRect(25, 25, 3, 4); g.fillRect(36, 25, 3, 4);
-        g.fillStyle = "rgba(138,216,255,0.4)";
-        g.beginPath(); g.arc(27, 27, 6, 0, 7); g.fill();
-        g.beginPath(); g.arc(38, 27, 6, 0, 7); g.fill();
-        // jaw
-        g.fillStyle = "#0a1016"; g.fillRect(27, 36, 11, 3);
-        if (pose === 2) {
-          g.fillStyle = pal.skin;
-          g.fillRect(10, 32, 6, 14); g.fillRect(48, 32, 6, 14);
-          g.fillStyle = "#d5f4ff";
-          g.fillRect(9, 30, 2, 5); g.fillRect(14, 30, 2, 5);
-          g.fillRect(49, 30, 2, 5); g.fillRect(54, 30, 2, 5);
-        }
-        // sparkles
-        g.fillStyle = "#d5f4ff"; g.globalAlpha = 0.5;
-        g.fillRect(16, 20, 2, 2); g.fillRect(48, 18, 2, 2); g.fillRect(30, 8, 2, 2);
-        g.globalAlpha = 1;
-      });
+      }
     }
-    return [frame(0), frame(1), frame(2), frame(3), frame(4)];
+    const shY = o.torsoY - o.torsoRy * 0.55, shX = o.torsoRx * 0.92, aw = o.armW, al = o.armLen;
+    const arm = function (s, e, h) {
+      mLimb(g, cx + s * shX, shY, e[0], e[1], aw, aw * 0.86, o.skin);
+      mLimb(g, e[0], e[1], h[0], h[1], aw * 0.84, aw * 0.7, o.skin);
+      mBall(g, cx + s * shX, shY, aw * 1.28, aw * 1.16, o.shoulder || o.body);
+    };
+    const hands = [];
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1;
+      let e, h;
+      if (atk && o.atk !== "low") {
+        e = [cx + s * (shX + al * 0.42), shY - al * 0.2];
+        h = [cx + s * (shX + al * 0.6), shY - al * 0.76];
+      } else {
+        const sw = (st ? 1 : -1) * s;
+        e = [cx + s * (shX + al * 0.22), shY + al * 0.46 - sw];
+        h = [cx + s * (shX + al * 0.12) + sw * 0.8, shY + al * 0.98 - sw * 1.5];
+      }
+      arm(s, e, h);
+      hands.push(h);
+    }
+    return { hands: hands, atk: atk, st: st, shY: shY, shX: shX };
   }
 
-  // GUNNER - armoured demon soldier with a shoulder cannon
-  function buildGunner(pal) {
-    function frame(pose) {
-      return mkTex(TEX, function (g) {
-        if (pose === 4) {
-          g.fillStyle = "#1a1408"; g.beginPath(); g.ellipse(32, 58, 20, 5, 0, 0, 7); g.fill();
-          g.fillStyle = pal.body; g.beginPath(); g.ellipse(30, 52, 13, 6, -0.15, 0, 7); g.fill();
-          g.fillStyle = "#5a6b7a"; g.fillRect(38, 48, 18, 6);
-          g.fillStyle = "#2a3038"; g.fillRect(52, 49, 5, 4);
-          return;
-        }
-        // shadow
-        g.fillStyle = "rgba(0,0,0,0.35)"; g.beginPath(); g.ellipse(32, 61, 11, 3, 0, 0, 7); g.fill();
-        // boots
-        g.fillStyle = "#1a1408";
-        g.fillRect(23, 54, 8, 6); g.fillRect(33, 54, 8, 6);
-        g.fillStyle = "#3a2e18";
-        g.fillRect(24, 46, 7, 12); g.fillRect(33, 46, 7, 12);
-        g.fillStyle = "#5a4a28"; g.fillRect(24, 50, 7, 2); g.fillRect(33, 50, 7, 2);
-        // armoured torso
-        g.fillStyle = pose === 3 ? "#c0a070" : pal.body;
-        g.fillRect(19, 20, 26, 28);
-        // plating layers
-        g.fillStyle = "#5a6b7a"; g.fillRect(19, 20, 26, 6);
-        g.fillStyle = "#8d99b8"; g.fillRect(21, 22, 22, 2);
-        g.fillStyle = "#3a4554"; g.fillRect(21, 28, 22, 2); g.fillRect(21, 36, 22, 2);
-        g.fillStyle = "#ffd75e"; g.fillRect(30, 30, 4, 4); // rank badge
-        g.fillStyle = "#2a2010"; g.fillRect(22, 40, 20, 3); // belt
-        g.fillStyle = "#8a6b2a"; g.fillRect(28, 40, 8, 3);
-        // ammo pouches
-        g.fillStyle = "#4a3a20"; g.fillRect(20, 42, 5, 5); g.fillRect(39, 42, 5, 5);
-        // head + helmet
-        g.fillStyle = pose === 3 ? "#d0b080" : pal.skin;
-        g.beginPath(); g.ellipse(29, 14, 8, 8, 0, 0, 7); g.fill();
-        g.fillStyle = "#4a5464"; g.fillRect(21, 8, 16, 5); // helmet
-        g.fillStyle = "#2a3038"; g.fillRect(22, 10, 14, 2);
-        g.fillStyle = pose === 2 ? "#fff" : pal.eye;
-        g.fillRect(25, 13, 4, 4); g.fillRect(31, 13, 4, 4);
-        g.fillStyle = "#e33"; g.fillRect(26, 14, 2, 2); g.fillRect(32, 14, 2, 2);
-        // visor glint
-        g.fillStyle = "rgba(138,216,255,0.35)"; g.fillRect(24, 12, 12, 2);
-        // left arm
-        g.fillStyle = pal.skin; g.fillRect(14, 24, 6, 14);
-        g.fillStyle = "#5a6b7a"; g.fillRect(13, 22, 8, 5); // shoulder pad
-        // shoulder cannon
-        g.fillStyle = "#4a5464"; g.fillRect(40, 18, 18, 10);
-        g.fillStyle = "#2a3038"; g.fillRect(54, 19, 7, 8);
-        g.fillStyle = "#8d99b8"; g.fillRect(42, 20, 10, 2);
-        g.fillStyle = "#1a1e24"; g.fillRect(58, 21, 3, 4); // barrel hole
-        if (pose === 2) {
-          g.fillStyle = "#ffd75e"; g.beginPath(); g.arc(60, 23, 6, 0, 7); g.fill();
-          g.fillStyle = "#fff"; g.beginPath(); g.arc(60, 23, 3, 0, 7); g.fill();
-          g.fillStyle = "rgba(255,140,60,0.4)"; g.beginPath(); g.arc(60, 23, 9, 0, 7); g.fill();
-        }
-      });
+  const MONSTERS = {};
+
+  // IMP: a lean, hunched demon. Big horns, long arms, a whip of a tail.
+  MONSTERS.imp = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0;
+    mShadow(g, 11, dead);
+    mHorn(g, 37, 46, 54, 40 - st * 3, 1.7, 5, P.body);
+    mPoly(g, [[54, 40 - st * 3], [57.5, 37 - st * 3], [56, 42 - st * 3]], P.body);
+    const b = mBiped(g, { hipY: 44, legW: 3.1, stance: 6.5, torsoY: 34, torsoRx: 9.5, torsoRy: 11.5,
+                          armW: 2.5, armLen: 17, body: P.body, skin: P.skin, belly: true }, pose);
+    for (let i = 0; i < 3; i++) mLine(g, [[27, 31 + i * 3.2], [32, 32.4 + i * 3.2], [37, 31 + i * 3.2]], "rgba(20,6,6,0.42)", 0.55);
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mBall(g, h[0], h[1], 2.6, 2.4, P.skin);
+      mClaws(g, h[0], h[1], b.atk ? -1.57 : 1.57, 3, 3.8, BONE);
     }
-    return [frame(0), frame(1), frame(2), frame(3), frame(4)];
+    mHorn(g, 25.5, 15, 14.5, 2.5, 2.6, -3, BONE); mHorn(g, 38.5, 15, 49.5, 2.5, 2.6, 3, BONE);
+    mPoly(g, [[23, 17], [16, 13.5], [22.5, 21.5]], P.skin); mPoly(g, [[41, 17], [48, 13.5], [41.5, 21.5]], P.skin);
+    mBall(g, 32, 19, 9.2, 8.4, P.skin);
+    mPoly(g, [[23.5, 15.8], [32, 17.8], [40.5, 15.8], [39, 13.2], [32, 15.2], [25, 13.2]], P.body, false);
+    mEye(g, 28, 19, 2.1, P.eye); mEye(g, 36, 19, 2.1, P.eye);
+    mLine(g, [[31, 21.6], [31.4, 22.4]], "#140608", 0.5); mLine(g, [[33, 21.6], [32.6, 22.4]], "#140608", 0.5);
+    mMouth(g, 32, 24.4, 5.2, b.atk ? 3.3 : 1.7, 5);
+  } };
+
+  // CASTER: a gaunt demon mage. High collar, coat tails, a staff with a live crystal.
+  MONSTERS.caster = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0;
+    mShadow(g, 11, dead);
+    const b = mBiped(g, { hipY: 45, legW: 2.5, stance: 5.5, torsoY: 33, torsoRx: 8.5, torsoRy: 12,
+                          armW: 2.2, armLen: 17, body: P.body, skin: P.skin }, pose);
+    mFill(g, 36, 57, P.body, function () {
+      g.moveTo(24, 38); g.lineTo(40, 38); g.quadraticCurveTo(43, 49, 44 + st, 56);
+      g.lineTo(38, 52.5); g.lineTo(32, 57); g.lineTo(26, 52.5); g.lineTo(20 - st, 56);
+      g.quadraticCurveTo(21, 49, 24, 38);
+    });
+    mLine(g, [[24.5, 39.5], [39.5, 39.5]], "#c9a23c", 1);
+    mBall(g, 32, 39.5, 1.5, 1.5, P.eye);
+    mLine(g, [[32, 26], [32, 38]], mTint(P.body, -0.5), 0.6);
+    mPoly(g, [[24.5, 26], [19.5, 14.5], [28.5, 24.5]], mTint(P.skin, -0.25));
+    mPoly(g, [[39.5, 26], [44.5, 14.5], [35.5, 24.5]], mTint(P.skin, -0.25));
+    // staff in the right hand
+    const h = b.hands[1], top = b.atk ? [h[0] - 5, h[1] - 9] : [h[0] + 1.5, 7];
+    const foot = b.atk ? [h[0] + 3, h[1] + 12] : [h[0] - 1, 60];
+    mLimb(g, foot[0], foot[1], top[0], top[1], 0.85, 0.85, "#5a3a22");
+    mGlow(g, top[0], top[1] - 2.5, b.atk ? 13 : 7, hexRgb(P.eye), b.atk ? 0.95 : 0.6);
+    mPoly(g, [[top[0], top[1] - 6.5], [top[0] + 2.6, top[1] - 2.5], [top[0], top[1] + 1.2], [top[0] - 2.6, top[1] - 2.5]], P.eye);
+    mBall(g, h[0], h[1], 2.1, 2, P.skin);
+    const hl = b.hands[0];
+    mBall(g, hl[0], hl[1], 2.1, 2, P.skin);
+    mClaws(g, hl[0], hl[1], b.atk ? -1.57 : 1.57, 3, 3, BONE);
+    if (b.atk) mGlow(g, hl[0], hl[1] - 3, 8, hexRgb(P.eye), 0.85);
+    // narrow horned head with a third eye
+    mHorn(g, 27.5, 12.5, 22, 0.5, 1.9, -2.2, BONE); mHorn(g, 36.5, 12.5, 42, 0.5, 1.9, 2.2, BONE);
+    mBall(g, 32, 17, 6.6, 8.2, P.skin);
+    g.fillStyle = "rgba(10,4,14,0.4)";
+    g.beginPath(); g.ellipse(27.6, 20.5, 1.4, 2.6, 0.2, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(36.4, 20.5, 1.4, 2.6, -0.2, 0, TAU); g.fill();
+    mEye(g, 29, 16.8, 1.6, P.eye); mEye(g, 35, 16.8, 1.6, P.eye);
+    mEye(g, 32, 11.8, 1.2, P.eye, false);
+    mMouth(g, 32, 22.6, 2.8, b.atk ? 2.4 : 0.9, 0);
+    mHorn(g, 30.5, 25, 30, 30, 0.9, 0.5, P.body); mHorn(g, 33.5, 25, 34, 30, 0.9, -0.5, P.body);
+  } };
+
+  // BRUTE: a wall of muscle. Tiny head, bone plates on the shoulders, fists like anvils.
+  MONSTERS.brute = { draw: function (g, P, pose, dead) {
+    mShadow(g, 15, dead);
+    const b = mBiped(g, { hipY: 46, legW: 4.6, stance: 8.5, torsoY: 34, torsoRx: 15.5, torsoRy: 14,
+                          armW: 4.7, armLen: 21, body: P.body, skin: P.skin, belly: true }, pose);
+    mHorn(g, 14.5, 23, 8.5, 11.5, 2.6, 1.6, BONE); mHorn(g, 49.5, 23, 55.5, 11.5, 2.6, -1.6, BONE);
+    mHorn(g, 20.5, 20, 17.5, 10.5, 2, 1, BONE);    mHorn(g, 43.5, 20, 46.5, 10.5, 2, -1, BONE);
+    const sh = "rgba(8,14,10,0.5)";
+    mLine(g, [[21.5, 30.5], [32, 34], [42.5, 30.5]], sh, 0.8);
+    mLine(g, [[32, 34], [32, 45.5]], sh, 0.7);
+    mLine(g, [[26.5, 38.4], [37.5, 38.4]], sh, 0.6); mLine(g, [[27, 42.2], [37, 42.2]], sh, 0.6);
+    mLine(g, [[24, 27], [28.5, 31]], "rgba(180,30,30,0.55)", 0.7);       // an old scar
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mBall(g, h[0], h[1], 4.7, 4.3, P.skin);
+      for (let i = -1; i <= 1; i++) mLine(g, [[h[0] + i * 1.8, h[1] - 1.2], [h[0] + i * 1.8, h[1] + 2]], "rgba(8,14,10,0.45)", 0.5);
+    }
+    mBall(g, 32, 20.5, 7, 6.6, P.skin);
+    mPoly(g, [[25.5, 18.2], [32, 20.2], [38.5, 18.2], [37.5, 15.6], [32, 17.4], [26.5, 15.6]], P.body, false);
+    mEye(g, 29, 20.6, 1.5, P.eye); mEye(g, 35, 20.6, 1.5, P.eye);
+    mMouth(g, 32, 25.2, 4.6, b.atk ? 2.8 : 1.4, 0);
+    mHorn(g, 28, 26.2, 26, 20.4, 1.25, -0.6, BONE); mHorn(g, 36, 26.2, 38, 20.4, 1.25, 0.6, BONE);
+  } };
+
+  // WRAITH: a hooded skull adrift in a cloak that frays away to nothing.
+  MONSTERS.wraith = { draw: function (g, P, pose) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2, bone = "#cdd9e2";
+    mGlow(g, 32, 30, 27, hexRgb(P.eye), 0.16);
+    const cl = g.createLinearGradient(0, 14, 0, 62);
+    cl.addColorStop(0, mTint(P.body, 0.12)); cl.addColorStop(0.5, P.body); cl.addColorStop(1, mRgba(P.body, 0));
+    g.fillStyle = cl;
+    g.beginPath();
+    g.moveTo(20, 20); g.quadraticCurveTo(11, 40, 13 - st * 2, 58);
+    g.lineTo(18.5, 50); g.lineTo(22 + st, 61); g.lineTo(27, 51); g.lineTo(31 - st, 62.5);
+    g.lineTo(36, 51); g.lineTo(41 + st, 61); g.lineTo(45, 50); g.lineTo(51 + st * 2, 58);
+    g.quadraticCurveTo(53, 40, 44, 20);
+    g.closePath(); g.fill();
+    g.globalAlpha = 0.5; mInk(g); g.globalAlpha = 1;
+    mLine(g, [[27, 30], [25, 46]], mRgba("#000000", 0.3), 0.8);
+    mLine(g, [[37, 30], [39, 46]], mRgba("#000000", 0.3), 0.8);
+    mLine(g, [[32, 31], [32, 50]], mRgba("#000000", 0.25), 0.7);
+    if (atk) {
+      mLimb(g, 23, 27, 13, 24, 1.5, 1.2, bone); mClaws(g, 12, 24, 3.4, 4, 6, bone);
+      mLimb(g, 41, 27, 51, 24, 1.5, 1.2, bone); mClaws(g, 52, 24, -0.26, 4, 6, bone);
+    } else {
+      mLimb(g, 23, 28, 17, 40 + st, 1.5, 1.2, bone); mClaws(g, 17, 41 + st, 1.9, 4, 4.6, bone);
+      mLimb(g, 41, 28, 47, 40 - st, 1.5, 1.2, bone); mClaws(g, 47, 41 - st, 1.25, 4, 4.6, bone);
+    }
+    mFill(g, 3, 31, P.skin, function () {
+      g.moveTo(19.5, 26); g.quadraticCurveTo(17, 8, 32, 3); g.quadraticCurveTo(47, 8, 44.5, 26);
+      g.quadraticCurveTo(32, 32, 19.5, 26);
+    });
+    g.fillStyle = "#05080d";
+    g.beginPath(); g.ellipse(32, 19, 8.2, 9.4, 0, 0, TAU); g.fill();
+    mBall(g, 32, 17.5, 5.6, 5.8, bone, 0, true);
+    mPoly(g, [[28, 21], [36, 21], [35, 25.5 + (atk ? 2.2 : 0)], [29, 25.5 + (atk ? 2.2 : 0)]], bone, false);
+    g.fillStyle = "#05080d";
+    g.beginPath(); g.ellipse(29.4, 17.4, 1.9, 2.3, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(34.6, 17.4, 1.9, 2.3, 0, 0, TAU); g.fill();
+    g.beginPath(); g.moveTo(32, 19.6); g.lineTo(31.1, 21.6); g.lineTo(32.9, 21.6); g.fill();
+    if (atk) { g.beginPath(); g.ellipse(32, 24.4, 2.2, 2.4, 0, 0, TAU); g.fill(); }
+    else for (let i = 0; i < 4; i++) mLine(g, [[29.6 + i * 1.6, 22.6], [29.6 + i * 1.6, 25]], "#05080d", 0.4);
+    mEye(g, 29.4, 17.4, 1.2, P.eye, false); mEye(g, 34.6, 17.4, 1.2, P.eye, false);
+    mGlow(g, 16, 16, 3, "213,244,255", 0.5); mGlow(g, 49, 12, 2.4, "213,244,255", 0.5); mGlow(g, 44, 44, 2.6, "213,244,255", 0.4);
+  }, dead: function (g, P) {
+    g.fillStyle = mRgba(P.body, 0.8);
+    g.beginPath(); g.ellipse(32, 58, 18, 4.2, 0, 0, TAU); g.fill();
+    g.fillStyle = mRgba(P.skin, 0.75);
+    g.beginPath(); g.moveTo(17, 58); g.quadraticCurveTo(24, 49, 33, 54); g.quadraticCurveTo(42, 50, 47, 58); g.closePath(); g.fill();
+    mBall(g, 37, 54.5, 3.6, 3.2, "#b9c5cd");
+    g.fillStyle = "#05080d";
+    g.beginPath(); g.arc(35.8, 54.4, 0.9, 0, TAU); g.arc(38.4, 54.4, 0.9, 0, TAU); g.fill();
+  } };
+
+  // GUNNER: an armoured trooper with a cannon where its right arm used to be.
+  MONSTERS.gunner = { draw: function (g, P, pose, dead) {
+    const plate = "#56627a", dark = "#252c39", atk = pose === 2;
+    mShadow(g, 12, dead);
+    const b = mBiped(g, { hipY: 45, legW: 3.8, stance: 7, torsoY: 33.5, torsoRx: 11.5, torsoRy: 12.5,
+                          armW: 3.3, armLen: 17, body: P.body, skin: P.skin, shoulder: plate, foot: dark, atk: "low" }, pose);
+    mPoly(g, [[21.5, 25], [42.5, 25], [41, 39.5], [23, 39.5]], plate);
+    mLine(g, [[23, 29.4], [41, 29.4]], mTint(plate, 0.4), 0.5);
+    mLine(g, [[23.6, 34.4], [40.4, 34.4]], mTint(plate, -0.45), 0.6);
+    mPoly(g, [[30, 30.6], [34, 30.6], [34, 33.4], [32, 34.6], [30, 33.4]], "#ffd75e");      // rank
+    for (let i = 0; i < 7; i++) {                                                            // ammo belt
+      const t = i / 6, x = 23.5 + t * 16.5, y = 26.5 + t * 12;
+      mPoly(g, [[x - 0.9, y - 1.3], [x + 0.9, y - 1.3], [x + 0.9, y + 1.3], [x - 0.9, y + 1.3]], "#c9a23c", false);
+    }
+    mPoly(g, [[22.5, 40.5], [41.5, 40.5], [41.5, 43.4], [22.5, 43.4]], dark);
+    mPoly(g, [[23, 43.4], [27.5, 43.4], [27.5, 47.5], [23, 47.5]], "#4a3a20");
+    mPoly(g, [[36.5, 43.4], [41, 43.4], [41, 47.5], [36.5, 47.5]], "#4a3a20");
+    // cannon
+    mLimb(g, 43.5, 29, 52, 37.5, 4.4, 4.8, "#3a4250");
+    mLine(g, [[45.4, 26.6], [50.8, 32]], mTint(plate, 0.45), 0.6);
+    mBall(g, 53.4, 39, 4.9, 4.9, "#1c212b");
+    g.fillStyle = "#05070b"; g.beginPath(); g.arc(53.8, 39.4, 2.5, 0, TAU); g.fill();
+    mBall(g, 47, 32.6, 1.5, 1.5, P.eye, 0, true);
+    if (atk) {
+      mGlow(g, 54, 39.6, 14, "255,176,74", 0.95);
+      g.fillStyle = "#fff6d8";
+      g.beginPath();
+      for (let i = 0; i < 8; i++) { const a = i * 0.785, r = i % 2 ? 2.4 : 6.5; g.lineTo(54 + Math.cos(a) * r, 39.6 + Math.sin(a) * r); }
+      g.closePath(); g.fill();
+    }
+    const hl = b.hands[0];
+    mBall(g, hl[0], hl[1], 2.9, 2.7, dark);
+    // helmet
+    mBall(g, 32, 18.6, 7.4, 7.2, P.skin);
+    mFill(g, 9, 19, plate, function () { g.moveTo(23.4, 18.5); g.arc(32, 17.5, 8.7, Math.PI, 0); g.lineTo(40.6, 18.5); });
+    mPoly(g, [[24, 16.4], [40, 16.4], [39.4, 20], [24.6, 20]], "#10151c");
+    if (!mDead) { mGlow(g, 32, 18.2, 9, hexRgb(P.eye), 0.45); mLine(g, [[25.4, 18.2], [38.6, 18.2]], P.eye, 1.1); }
+    for (let i = 0; i < 3; i++) mLine(g, [[29.6 + i * 2.4, 22.4], [29.6 + i * 2.4, 24.6]], "#1a1410", 0.55);
+    mLine(g, [[38.5, 10.6], [41.5, 3.5]], "#8d99b8", 0.5);
+    mBall(g, 41.6, 3.2, 0.9, 0.9, "#ff5d52", 0, true);
+  } };
+
+  // LURKER: slung low on frog legs, a grin full of needles and four eyes above it.
+  MONSTERS.lurker = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    mShadow(g, 16, dead);
+    for (let i = 0; i < 5; i++) mHorn(g, 24 + i * 4, 31, 23 + i * 4.5, 20 - (i === 2 ? 3.5 : i % 2 ? 0 : 1.5), 1.4, 0, mTint(P.skin, -0.1));
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1, ky = 34 - st * s * 1.5;
+      mLimb(g, 32 + s * 8, 43, 32 + s * 17.5, ky, 3.2, 2.6, P.body);
+      mLimb(g, 32 + s * 17.5, ky, 32 + s * 18.5, 58, 2.4, 1.8, P.body);
+      mClaws(g, 32 + s * 18.5, 58.6, 1.57 - s * 0.35, 3, 3.6, BONE);
+    }
+    mBall(g, 32, 42, 12, 8.6, P.body);
+    g.globalAlpha = 0.45; mBall(g, 32, 45, 7.5, 4.6, P.skin, 0, true); g.globalAlpha = 1;
+    mLimb(g, 24, 40, 16.5, 48 + st, 2.6, 2.1, P.skin);
+    mLimb(g, 16.5, 48 + st, 19.5 + st * 2, 57.5, 2, 1.6, P.skin);
+    mClaws(g, 19.5 + st * 2, 58.4, 1.57, 3, 4.6, BONE);
+    if (atk) {
+      mLimb(g, 40, 39, 50, 29, 2.6, 2.1, P.skin);
+      mLimb(g, 50, 29, 54.5, 17, 2, 1.6, P.skin);
+      mClaws(g, 54.8, 16, -1.25, 3, 6, BONE);
+    } else {
+      mLimb(g, 40, 40, 47.5, 48 - st, 2.6, 2.1, P.skin);
+      mLimb(g, 47.5, 48 - st, 44.5 - st * 2, 57.5, 2, 1.6, P.skin);
+      mClaws(g, 44.5 - st * 2, 58.4, 1.57, 3, 4.6, BONE);
+    }
+    mBall(g, 32, 33.5, 9.6, 7.3, P.skin);
+    mHorn(g, 32, 28, 32, 21, 1.7, 0, mTint(P.skin, -0.2));
+    mMouth(g, 32, 36.6, 7.4, atk ? 3.3 : 2, 8);
+    mEye(g, 26.2, 31, 1.15, P.eye, false); mEye(g, 30, 29.8, 1.15, P.eye, false);
+    mEye(g, 34, 29.8, 1.15, P.eye, false); mEye(g, 37.8, 31, 1.15, P.eye, false);
+  } };
+
+  // NIGHTMARE: a gaunt thing under a deer skull, its ribs open round a burning heart.
+  MONSTERS.nightmare = { draw: function (g, P, pose, dead) {
+    mShadow(g, 13, dead);
+    mFill(g, 18, 56, "#1c0c28", function () {
+      g.moveTo(20, 20); g.lineTo(44, 20); g.lineTo(49.5, 50); g.lineTo(44, 46); g.lineTo(41, 55);
+      g.lineTo(36, 48); g.lineTo(32, 56); g.lineTo(28, 48); g.lineTo(23, 55); g.lineTo(20, 46); g.lineTo(14.5, 50);
+    });
+    const b = mBiped(g, { hipY: 44, legW: 2.4, stance: 5.5, torsoY: 31.5, torsoRx: 8.6, torsoRy: 12.5,
+                          armW: 2.1, armLen: 23, body: P.body, skin: P.skin }, pose);
+    for (let i = 0; i < 5; i++) { g.globalAlpha = 0.5; mBall(g, 20 + i * 6, 57.5 - (i % 2) * 2, 5.5, 4, "#140a1c", 0, true); }
+    g.globalAlpha = 1;
+    g.fillStyle = "#0a0410";
+    g.beginPath(); g.ellipse(32, 32, 5.3, 7.4, 0, 0, TAU); g.fill();
+    mGlow(g, 32, 32, 9, hexRgb(P.eye), 0.9);
+    mBall(g, 32, 32, 2.4, 3, mDead ? "#2a1422" : P.eye, 0, true);
+    for (let i = 0; i < 4; i++) {
+      const y = 27 + i * 3;
+      g.strokeStyle = BONE; g.lineWidth = 0.95;
+      g.beginPath(); g.moveTo(25.8, y); g.quadraticCurveTo(28.6, y + 1.6, 30.6, y + 0.6); g.stroke();
+      g.beginPath(); g.moveTo(38.2, y); g.quadraticCurveTo(35.4, y + 1.6, 33.4, y + 0.6); g.stroke();
+    }
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mClaws(g, h[0], h[1], b.atk ? -1.57 : 1.57, 4, 6.6, "#d8c8e8");
+      if (b.atk) mGlow(g, h[0], h[1] - 5, 9, hexRgb(P.eye), 0.85);
+    }
+    mEye(g, 22.4, 23, 1, P.eye, false); mEye(g, 41.6, 23, 1, P.eye, false);
+    // antlers and skull
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1;
+      mHorn(g, 32 + s * 4, 11, 32 + s * 13.5, -1, 1.5, -2 * s, BONE);
+      mHorn(g, 32 + s * 7.5, 6.5, 32 + s * 13, 6.5, 0.9, 0, BONE);
+      mHorn(g, 32 + s * 10, 3.5, 32 + s * 9, -2, 0.8, 0, BONE);
+    }
+    mFill(g, 7, 27, BONE, function () {
+      g.moveTo(26, 12.5); g.quadraticCurveTo(32, 6.5, 38, 12.5); g.lineTo(37, 18.5);
+      g.lineTo(34.6, 26.5); g.lineTo(29.4, 26.5); g.lineTo(27, 18.5);
+    });
+    g.fillStyle = "#0a0410";
+    g.beginPath(); g.ellipse(29.2, 15.4, 2, 2.3, 0.2, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(34.8, 15.4, 2, 2.3, -0.2, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(32, 22.6, 0.9, 1.8, 0, 0, TAU); g.fill();
+    mEye(g, 29.2, 15.4, 1.2, P.eye, false); mEye(g, 34.8, 15.4, 1.2, P.eye, false);
+    for (let i = 0; i < 4; i++) mLine(g, [[30.2 + i * 1.2, 25.2], [30.2 + i * 1.2, 26.5]], "#0a0410", 0.35);
+  } };
+
+  // HOUND: a hellhound seen three quarters on. Head low, jaws wide, a ridge of fire down its back.
+  MONSTERS.hound = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    mShadow(g, 15, dead);
+    mHorn(g, 45, 37, 57, 27 - st * 2.5, 1.9, -4, P.body);
+    mBall(g, 41, 41, 9.5, 8.6, P.body);
+    mLimb(g, 46, 45, 48.5 + st * 2, 53, 3, 2.3, P.body);
+    mLimb(g, 48.5 + st * 2, 53, 46.5 + st, 59, 2, 1.6, P.body);
+    mBall(g, 45.5 + st, 59.6, 2.6, 1.5, mTint(P.body, -0.4));
+    mBall(g, 27.5, 40, 10.5, 10, P.body);
+    for (let i = 0; i < 6; i++) {
+      const x = 23 + i * 4.6, y = 31.5 + i * 0.5;
+      mGlow(g, x + 1, y - 5, 5, hexRgb(P.eye), 0.45);
+      mHorn(g, x, y, x + 2, y - 8.5 - (i % 2) * 2.5, 1.5, -0.6, mDead ? "#3a2018" : P.eye);
+    }
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1, sw = st * s;
+      const hx = k ? 32 : 21, kx = hx - sw * 2.2;
+      mLimb(g, hx, 45, kx, 53, 3.2, 2.4, P.skin);
+      mLimb(g, kx, 53, kx + sw, 58.8, 2.2, 1.8, P.skin);
+      mBall(g, kx + sw - 0.6, 59.6, 2.9, 1.6, mTint(P.skin, -0.3));
+      mClaws(g, kx + sw - 2.2, 60, 2.6, 3, 2.2, BONE);
+    }
+    mPoly(g, [[16.5, 27.5], [13, 17.5], [20.5, 25]], P.skin);
+    mPoly(g, [[26, 26], [29.5, 16.5], [30, 26.5]], P.skin);
+    mBall(g, 22.5, 31, 8.4, 7.4, P.skin);
+    mBall(g, 20, 36.4, 5.8, 4.5, mTint(P.skin, 0.1));
+    mBall(g, 17.2, 34.2, 1.5, 1.2, "#120608");
+    mMouth(g, 20, 38.8, 4.7, atk ? 3.5 : 1.6, 5);
+    mPoly(g, [[16.5, 28.4], [21.5, 29.8], [21, 28], [17, 26.6]], P.body, false);
+    mPoly(g, [[24, 29.8], [29, 28.4], [28.5, 26.6], [24.5, 28]], P.body, false);
+    mEye(g, 19, 30.4, 1.7, P.eye); mEye(g, 26.5, 30.4, 1.7, P.eye);
+  } };
+
+  // OGRE: all belly and jaw. A spiked club, a broken horn, a rope belt.
+  MONSTERS.ogre = { draw: function (g, P, pose, dead) {
+    mShadow(g, 17, dead);
+    const b = mBiped(g, { hipY: 47, legW: 5, stance: 8.5, torsoY: 35.5, torsoRx: 16.5, torsoRy: 15.5,
+                          armW: 4.6, armLen: 19, body: P.body, skin: P.skin, belly: true }, pose);
+    mPoly(g, [[20.5, 46.5], [43.5, 46.5], [40.5, 55], [32, 52.4], [23.5, 55]], "#4a3020");
+    mLine(g, [[19.5, 46.4], [44.5, 46.4]], "#c8a040", 1.2);
+    mBall(g, 32, 46.6, 2.1, 1.9, "#c8a040");
+    g.fillStyle = "rgba(20,12,6,0.6)"; g.beginPath(); g.ellipse(32, 41, 0.9, 1.2, 0, 0, TAU); g.fill();
+    mLine(g, [[24, 30], [29, 33.5]], "rgba(20,12,6,0.35)", 0.7); mLine(g, [[40, 30], [35, 33.5]], "rgba(20,12,6,0.35)", 0.7);
+    const h = b.hands[1], up = b.atk;
+    const tip = up ? [h[0] - 5, h[1] - 19] : [h[0] + 5.5, h[1] - 20];
+    mLimb(g, h[0], h[1] + 2, tip[0], tip[1], 1.6, 4.5, "#7a4f28");
+    mHorn(g, tip[0] - 3, tip[1] + 1, tip[0] - 8, tip[1] - 1.5, 1.2, 0, BONE);
+    mHorn(g, tip[0] + 3, tip[1] - 1, tip[0] + 8, tip[1] - 3, 1.2, 0, BONE);
+    mHorn(g, tip[0], tip[1] - 3.5, tip[0] + 0.5, tip[1] - 9, 1.2, 0, BONE);
+    for (let k = 0; k < 2; k++) mBall(g, b.hands[k][0], b.hands[k][1], 4.4, 4.1, P.skin);
+    mBall(g, 22.4, 19.5, 2.3, 2.9, P.skin); mBall(g, 41.6, 19.5, 2.3, 2.9, P.skin);
+    mHorn(g, 26, 13.5, 20.5, 5.5, 2.3, -1.4, BONE);
+    mPoly(g, [[36, 13], [40.5, 9], [41.5, 14]], BONE);
+    mBall(g, 32, 19, 9.4, 8.4, P.skin);
+    mBall(g, 32, 25, 7.8, 4.4, mTint(P.skin, -0.14));
+    mPoly(g, [[24.5, 16.6], [32, 18.6], [39.5, 16.6], [38, 14], [32, 15.8], [26, 14]], P.body, false);
+    mEye(g, 28.6, 18.6, 1.5, P.eye); mEye(g, 35.4, 18.6, 1.5, P.eye);
+    mBall(g, 32, 21.4, 1.9, 1.4, mTint(P.skin, -0.25));
+    mMouth(g, 32, 25, 5.4, up ? 2.7 : 1.3, 0);
+    mHorn(g, 28.4, 26, 27.6, 21.4, 1.15, 0, BONE); mHorn(g, 35.6, 26, 36.4, 21.4, 1.15, 0, BONE);
+  } };
+
+  // JELLY: a drifting bell of slime. You can see the nucleus through it.
+  MONSTERS.jelly = { draw: function (g, P, pose) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    const sq = atk ? 0.84 : st ? 1.06 : 1;
+    mGlow(g, 32, 26, 25, hexRgb(P.eye), 0.14);
+    g.globalAlpha = 0.82;
+    for (let i = 0; i < 6; i++) {
+      const x = 19 + i * 5.2, sway = ((i % 2) ? 1 : -1) * (st ? 2.4 : -2.4), len = 19 + (i % 3) * 5 - (atk ? 4 : 0);
+      g.strokeStyle = mTint(P.skin, i % 2 ? 0.12 : -0.25); g.lineWidth = 2.1 - (i % 2) * 0.7;
+      g.beginPath(); g.moveTo(x, 33);
+      g.bezierCurveTo(x + sway, 33 + len * 0.35, x - sway, 33 + len * 0.7, x + sway * 0.6, 33 + len);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    const bw = 17 * (2 - sq), bh = 17 * sq;
+    const gr = g.createRadialGradient(26, 15, 2, 32, 24, 22);
+    gr.addColorStop(0, "rgba(225,255,238,0.95)"); gr.addColorStop(0.4, mRgba(P.skin, 0.8)); gr.addColorStop(1, mRgba(P.body, 0.88));
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(32 - bw, 33);
+    g.bezierCurveTo(32 - bw, 33 - bh * 1.5, 32 + bw, 33 - bh * 1.5, 32 + bw, 33);
+    for (let i = 0; i < 6; i++) { const x1 = 32 + bw - (i + 1) * (bw / 3); g.quadraticCurveTo(x1 + bw / 6, 37.6, x1, 33); }
+    g.closePath(); g.fill();
+    g.globalAlpha = 0.6; mInk(g); g.globalAlpha = 1;
+    mGlow(g, 32, 23, 10, hexRgb(P.eye), 0.8);
+    mBall(g, 32, 23, 4.2, 4.6 * sq, mDead ? "#2a4a30" : P.eye, 0, true);
+    g.fillStyle = "#06140c";
+    g.beginPath(); g.ellipse(26.2, 27, 1.9, 2.5, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(37.8, 27, 1.9, 2.5, 0, 0, TAU); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.8)";
+    g.beginPath(); g.arc(25.6, 26.2, 0.6, 0, TAU); g.arc(37.2, 26.2, 0.6, 0, TAU); g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.5)"; g.lineWidth = 1.1;
+    g.beginPath(); g.arc(32, 26, 13.5 * (2 - sq), 3.75, 4.5); g.stroke();
+    if (atk) mGlow(g, 32, 37, 8, hexRgb(P.eye), 0.95);
+  }, dead: function (g, P) {
+    g.fillStyle = mRgba(P.body, 0.8);
+    g.beginPath(); g.ellipse(32, 58.5, 21, 4.4, 0, 0, TAU); g.fill();
+    g.fillStyle = mRgba(P.skin, 0.75);
+    g.beginPath(); g.ellipse(30, 57.6, 13, 2.8, 0, 0, TAU); g.fill();
+    g.fillStyle = "rgba(225,255,238,0.5)";
+    g.beginPath(); g.arc(24, 57, 1.4, 0, TAU); g.arc(36, 58, 1, 0, TAU); g.arc(41, 56.8, 0.8, 0, TAU); g.fill();
+  } };
+
+  // ARACHNID: a spider the size of a dog. Six eyes, eight legs, a warning mark on its back.
+  MONSTERS.arachnid = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    const KN = [[11, 38], [17, 30], [22, 26], [24.5, 21]], FT = [[9.5, 60], [18.5, 60], [25.5, 59], [30.5, 55.5]];
+    mShadow(g, 19, dead);
+    mBall(g, 32, 28, 11.5, 10.4, P.body);
+    mPoly(g, [[29.4, 21.6], [34.6, 21.6], [32, 26]], mDead ? "#3a1a20" : P.eye, false);
+    mPoly(g, [[32, 26], [34.6, 30.4], [29.4, 30.4]], mDead ? "#3a1a20" : P.eye, false);
+    for (let i = 0; i < 5; i++) mLine(g, [[24 + i * 4, 19.5 - (i === 2 ? 1 : 0)], [23.4 + i * 4.3, 17]], "rgba(10,4,6,0.6)", 0.4);
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1;
+      for (let i = 3; i >= 0; i--) {
+        const lift = ((i + k + st) % 2) ? 2.6 : 0, rear = atk && i === 0;
+        const kx = 32 + s * KN[i][0], ky = KN[i][1] - lift - (rear ? 9 : 0);
+        const fx = 32 + s * (FT[i][0] + (rear ? 4 : 0)), fy = FT[i][1] - lift * 1.3 - (rear ? 30 : 0);
+        mLimb(g, 32 + s * 6, 41.5, kx, ky, 1.8, 1.35, P.skin);
+        mLimb(g, kx, ky, fx, fy, 1.35, 0.7, P.skin);
+      }
+    }
+    mBall(g, 32, 42, 9.2, 7.6, P.skin);
+    mBall(g, 27.6, 47.4, 1.8, 2.2, P.body); mBall(g, 36.4, 47.4, 1.8, 2.2, P.body);
+    mHorn(g, 29.6, 46.5, 30.4 - (atk ? 1.6 : 0), 52.5 + (atk ? 1.6 : 0), 1.5, -0.8, "#1a0a0c");
+    mHorn(g, 34.4, 46.5, 33.6 + (atk ? 1.6 : 0), 52.5 + (atk ? 1.6 : 0), 1.5, 0.8, "#1a0a0c");
+    mEye(g, 29, 40.4, 1.7, P.eye, false); mEye(g, 35, 40.4, 1.7, P.eye, false);
+    mEye(g, 25.4, 41.8, 1, P.eye, false); mEye(g, 38.6, 41.8, 1, P.eye, false);
+    mEye(g, 30.5, 37, 0.9, P.eye, false); mEye(g, 33.5, 37, 0.9, P.eye, false);
+  } };
+
+  // CULTIST: a hooded zealot. No face in the hood, only two lights, and a knife held like a candle.
+  MONSTERS.cultist = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2, flesh = "#c9a58c";
+    mShadow(g, 13, dead);
+    mFill(g, 22, 61, P.body, function () {
+      g.moveTo(23, 26); g.quadraticCurveTo(18, 44, 16.5 - st, 59.5);
+      g.quadraticCurveTo(32, 63, 47.5 + st, 59.5); g.quadraticCurveTo(46, 44, 41, 26);
+    });
+    g.strokeStyle = P.skin; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(17 - st, 58); g.quadraticCurveTo(32, 61.5, 47 + st, 58); g.stroke();
+    mLine(g, [[28, 42], [26.5 - st, 58]], "rgba(0,0,0,0.3)", 0.8);
+    mLine(g, [[36, 42], [37.5 + st, 58]], "rgba(0,0,0,0.3)", 0.8);
+    mLine(g, [[22.5, 40], [41.5, 40]], "#c9a23c", 1.1);
+    mLine(g, [[34, 40], [35, 47]], "#c9a23c", 0.7);
+    mBall(g, 35.1, 48, 1.2, 1.2, P.eye, 0, true);
+    if (!mDead) mLine(g, [[32, 30.5], [29, 36], [35, 36], [32, 30.5]], mRgba(P.eye, 0.75), 0.6);
+    if (atk) {
+      mLimb(g, 24, 28, 14.5, 18.5, 3.6, 4.5, P.body); mLimb(g, 40, 28, 49.5, 18.5, 3.6, 4.5, P.body);
+      mBall(g, 13.6, 15.4, 2.3, 2.3, flesh); mBall(g, 50.4, 15.4, 2.3, 2.3, flesh);
+      mGlow(g, 32, 6, 13, hexRgb(P.eye), 0.95);
+      mBall(g, 32, 6, 3.4, 3.4, P.eye, 0, true);
+      mLine(g, [[14.5, 13.5], [28.8, 6.4]], mRgba(P.eye, 0.6), 0.6); mLine(g, [[49.5, 13.5], [35.2, 6.4]], mRgba(P.eye, 0.6), 0.6);
+    } else {
+      mLimb(g, 24, 28, 27.5 + st, 40.5, 3.6, 4.3, P.body); mLimb(g, 40, 28, 36.5 - st, 40.5, 3.6, 4.3, P.body);
+      mBlade(g, 32, 43.5, 1.5708, 10, 1.2, "#cfd6e4");
+      mBall(g, 32, 42.4, 2.8, 2.3, flesh);
+    }
+    mFill(g, 4, 31, P.body, function () {
+      g.moveTo(21.5, 27); g.quadraticCurveTo(19, 10, 32, 4.5); g.quadraticCurveTo(45, 10, 42.5, 27);
+      g.quadraticCurveTo(32, 31.5, 21.5, 27);
+    });
+    g.strokeStyle = P.skin; g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(24.6, 24.5); g.quadraticCurveTo(23.5, 12, 32, 9.5); g.quadraticCurveTo(40.5, 12, 39.4, 24.5); g.stroke();
+    g.fillStyle = "#07040a";
+    g.beginPath(); g.ellipse(32, 19.4, 6.4, 7.5, 0, 0, TAU); g.fill();
+    mEye(g, 29.2, 19, 1.5, P.eye, false); mEye(g, 34.8, 19, 1.5, P.eye, false);
+  } };
+
+  // VULTURE: a carrion bird with a wingspan wider than a doorway. Bald red head, hooked beak.
+  MONSTERS.vulture = { draw: function (g, P, pose) {
+    const up = pose !== 1, atk = pose === 2;
+    const tipY = up ? 7 : 47, midY = up ? 13 : 37, wing = mTint(P.body, -0.25);
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1, X = function (d) { return 32 + s * d; };
+      const dir = up ? 1 : -1;                                 // feathers hang below a raised wing, above a lowered one
+      mFill(g, Math.min(tipY, 22), Math.max(tipY, 42) + 6, wing, function () {
+        g.moveTo(X(5), 25); g.quadraticCurveTo(X(17), midY - 9 * dir, X(31.5), tipY);
+        g.lineTo(X(30), tipY + 9 * dir); g.lineTo(X(27.5), tipY + 6 * dir);
+        g.lineTo(X(26), midY + 13 * dir); g.lineTo(X(23), midY + 8 * dir);
+        g.lineTo(X(21), midY + 16 * dir); g.lineTo(X(18), midY + 10 * dir);
+        g.lineTo(X(15.5), midY + 17 * dir); g.lineTo(X(12.5), midY + 11 * dir);
+        g.lineTo(X(10), 39); g.lineTo(X(5), 38);
+      });
+      mLine(g, [[X(6), 26.5], [X(17), midY - 3 * dir], [X(30), tipY + 2 * dir]], P.skin, 1.3);
+      for (let i = 0; i < 4; i++) {
+        const d = 13 + i * 4.4, y0 = midY - 2 * dir - (i * (midY - tipY)) / 7;
+        mLine(g, [[X(d), y0], [X(d + 1.5), y0 + 12 * dir]], "rgba(0,0,0,0.32)", 0.5);
+      }
+    }
+    mPoly(g, [[27.5, 42], [36.5, 42], [39, 54], [35, 50.5], [32, 55.5], [29, 50.5], [25, 54]], wing);
+    mBall(g, 32, 34, 8, 10.5, P.body);
+    for (let i = 0; i < 3; i++) mLine(g, [[27 + i * 2.5, 33 + i], [32, 36 + i * 2.2], [37 - i * 2.5, 33 + i]], "rgba(0,0,0,0.3)", 0.5);
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1, fx = 32 + s * (4.5 + (atk ? 3 : 0)), fy = atk ? 48 : 51;
+      mLimb(g, 32 + s * 3, 43, fx, fy, 1.3, 1.05, "#8a7a4a");
+      mClaws(g, fx, fy + 0.6, 1.57 + s * 0.25, 3, atk ? 5.4 : 3.8, "#1c1410");
+    }
+    // ruff of pale feathers, then the long bare neck bent forward
+    for (let i = 0; i < 7; i++) mHorn(g, 25.5 + i * 2.2, 25.5, 24 + i * 2.7, 30.5 + (i % 2), 1.5, 0, "#e3dccb");
+    mBall(g, 32, 25, 6.8, 3.4, "#e3dccb");
+    mLimb(g, 32, 24.5, 31.4, 17.5, 2.5, 2.1, "#8a2a2a");
+    mBall(g, 32, 13.6, 5.4, 5, "#9a2f2c");
+    mLine(g, [[28, 10.5], [36, 10.5]], "rgba(0,0,0,0.3)", 0.5);
+    mPoly(g, [[26, 12.4], [31, 13.6], [30.6, 12], [26.6, 10.8]], "#3a0e0e", false);
+    mPoly(g, [[38, 12.4], [33, 13.6], [33.4, 12], [37.4, 10.8]], "#3a0e0e", false);
+    mEye(g, 29, 13.4, 1.35, P.eye); mEye(g, 35, 13.4, 1.35, P.eye);
+    // hooked beak: wide at the face, curling to a point
+    mFill(g, 14, 25, "#d8c9a0", function () {
+      g.moveTo(29.2, 15); g.lineTo(34.8, 15); g.quadraticCurveTo(35.2, 20, 32.4, 22);
+      g.quadraticCurveTo(31.4, 24.6 + (atk ? 0.6 : 0), 30.2, 23.4); g.quadraticCurveTo(31.6, 21.4, 30.6, 19.6);
+    });
+    mPoly(g, [[32.4, 21.6], [33.6, 20], [32, 24.8]], "#2a2018", false);
+    if (atk) { mPoly(g, [[30, 22.6], [33.8, 22.6], [32, 27.6]], "#b8a878"); mMouth(g, 32, 23.4, 1.6, 1, 0); }
+  } };
+
+  // KNIGHT: plate from crown to boot. A light behind the visor, a sword, a kite shield.
+  MONSTERS.knight = { draw: function (g, P, pose, dead) {
+    const steel = P.skin, dark = P.body;
+    mShadow(g, 15, dead);
+    const b = mBiped(g, { hipY: 45, legW: 4.2, stance: 7.5, torsoY: 33, torsoRx: 12.5, torsoRy: 13,
+                          armW: 3.9, armLen: 18, body: dark, skin: steel, shoulder: steel, foot: steel }, pose);
+    mPoly(g, [[21, 24], [43, 24], [41.5, 40], [32, 45], [22.5, 40]], steel);
+    mLine(g, [[32, 25], [32, 44]], mTint(steel, -0.5), 0.7);
+    mLine(g, [[23, 30.5], [41, 30.5]], mTint(steel, 0.4), 0.5);
+    mGlow(g, 32, 34, 6, hexRgb(P.eye), 0.55);
+    mPoly(g, [[32, 31.4], [34, 34], [32, 36.6], [30, 34]], mDead ? dark : P.eye, false);
+    mPoly(g, [[22.5, 41], [31.4, 45.6], [31.4, 51.5], [23.5, 48.5]], dark);
+    mPoly(g, [[41.5, 41], [32.6, 45.6], [32.6, 51.5], [40.5, 48.5]], dark);
+    mBall(g, 18.5, 24, 6.2, 5.2, steel); mBall(g, 45.5, 24, 6.2, 5.2, steel);
+    mHorn(g, 16, 21, 12.5, 13.5, 1.7, 0.6, steel); mHorn(g, 48, 21, 51.5, 13.5, 1.7, -0.6, steel);
+    const hr = b.hands[1], hl = b.hands[0];
+    if (b.atk) mBlade(g, hr[0], hr[1], -1.9, 22, 1.5, "#cfd8e6");
+    else mBlade(g, hr[0], hr[1], -1.28, 21, 1.5, "#cfd8e6");
+    mBall(g, hr[0], hr[1], 3.3, 3.1, steel);
+    const sx = b.atk ? hl[0] + 6 : hl[0] + 1.5, sy = b.atk ? hl[1] + 16 : hl[1] - 7;
+    mPoly(g, [[sx - 7, sy - 9.5], [sx + 7, sy - 9.5], [sx + 7, sy + 2], [sx, sy + 11], [sx - 7, sy + 2]], dark);
+    mPoly(g, [[sx - 5, sy - 7.5], [sx + 5, sy - 7.5], [sx + 5, sy + 1.2], [sx, sy + 8], [sx - 5, sy + 1.2]], steel);
+    mLine(g, [[sx, sy - 6], [sx, sy + 5.5]], mDead ? dark : P.eye, 1);
+    mLine(g, [[sx - 3.6, sy - 2], [sx + 3.6, sy - 2]], mDead ? dark : P.eye, 1);
+    mHorn(g, 32, 9.5, 33, 0, 2.3, 1.6, "#9a2a2a");
+    mBall(g, 32, 17.5, 8.3, 8.9, steel);
+    mPoly(g, [[24.5, 15.6], [39.5, 15.6], [38.5, 19.8], [32, 21.8], [25.5, 19.8]], "#0a0d12", false);
+    if (!mDead) {
+      mGlow(g, 32, 17.8, 9, hexRgb(P.eye), 0.5);
+      mPoly(g, [[26.4, 17], [30.6, 17.8], [30.6, 18.8], [26.6, 18.6]], P.eye, false);
+      mPoly(g, [[37.6, 17], [33.4, 17.8], [33.4, 18.8], [37.4, 18.6]], P.eye, false);
+    }
+    mLine(g, [[32, 9], [32, 15.6]], mTint(steel, 0.45), 0.6);
+    for (let i = 0; i < 3; i++) mLine(g, [[29.6 + i * 2.4, 22.8], [29.6 + i * 2.4, 24.8]], "#0a0d12", 0.5);
+  } };
+
+  // EGG: a sac rooted in slime. Something inside it turns over as you watch.
+  MONSTERS.egg = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, atk = pose === 2;
+    mShadow(g, 13, dead);
+    g.fillStyle = "rgba(96,140,60,0.78)";
+    g.beginPath(); g.ellipse(32, 59.6, 16, 3.5, 0, 0, TAU); g.fill();
+    mLimb(g, 26, 52, 16.5, 59, 2.5, 1.2, "#6a5a3a"); mLimb(g, 38, 52, 47.5, 59, 2.5, 1.2, "#6a5a3a"); mLimb(g, 32, 54, 33, 60, 2.2, 1.2, "#6a5a3a");
+    mBall(g, 32, 38, 13 + st * 0.7, 18 - st * 0.7, P.body);
+    mGlow(g, 32, 40, 13, hexRgb(P.eye), atk ? 0.95 : 0.6);
+    g.fillStyle = "rgba(20,30,10,0.55)";
+    g.beginPath(); g.ellipse(32 + st, 41, 5.4, 7, 0.3, 0, TAU); g.fill();
+    for (let i = 0; i < 3; i++) mLine(g, [[34 + st, 37 + i * 3], [39 + st, 35.5 + i * 3.4]], "rgba(20,30,10,0.5)", 0.6);
+    mLine(g, [[24, 27], [27, 36], [24, 46.5]], "rgba(120,40,50,0.6)", 0.7);
+    mLine(g, [[40.5, 27], [37.5, 37], [41, 47]], "rgba(120,40,50,0.6)", 0.7);
+    mLine(g, [[32, 20.5], [31, 30]], "rgba(120,40,50,0.5)", 0.6);
+    g.fillStyle = "rgba(255,255,255,0.36)";
+    g.beginPath(); g.ellipse(26.4, 28, 2.5, 5.2, -0.4, 0, TAU); g.fill();
+    if (atk) { mCrack(g, [[28, 25.5], [31, 33], [28, 40.5]], P.eye); mCrack(g, [[36.5, 30], [34, 38], [37.5, 46.5]], P.eye); }
+  }, dead: function (g, P) {
+    g.fillStyle = "rgba(96,140,60,0.78)";
+    g.beginPath(); g.ellipse(32, 59.4, 19, 3.8, 0, 0, TAU); g.fill();
+    mFill(g, 44, 60, P.body, function () {
+      g.moveTo(19, 59); g.quadraticCurveTo(17, 47, 24, 45); g.lineTo(26, 51); g.lineTo(29, 46.5); g.lineTo(31, 59);
+    });
+    mFill(g, 46, 60, P.body, function () {
+      g.moveTo(34, 59); g.lineTo(36.5, 49); g.lineTo(39, 53); g.lineTo(42, 47); g.quadraticCurveTo(47, 50, 45.5, 59);
+    });
+    mLine(g, [[26, 51], [36.5, 49.5]], "rgba(150,190,90,0.6)", 0.6);
+    mLine(g, [[29, 47], [39, 53]], "rgba(150,190,90,0.5)", 0.5);
+  } };
+
+  // SWAMP LORD: bark and moss on two legs. Antlers, hanging vines, a green light in its chest.
+  MONSTERS.swampLord = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, wood = "#6a4a2a";
+    mShadow(g, 17, dead);
+    const b = mBiped(g, { hipY: 46, legW: 4.8, stance: 8.5, torsoY: 34, torsoRx: 15, torsoRy: 14.5,
+                          armW: 4.4, armLen: 21, body: P.body, skin: P.skin, belly: true }, pose);
+    mGlow(g, 32, 37.5, 9, hexRgb(P.eye), 0.8);
+    mBall(g, 32, 37.5, 2.8, 3.5, mDead ? "#1a3018" : P.eye, 0, true);
+    for (let i = 0; i < 3; i++) {
+      g.strokeStyle = wood; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(24.5, 34 + i * 3.4); g.quadraticCurveTo(28, 35.6 + i * 3.4, 29.6, 34.6 + i * 3.4); g.stroke();
+      g.beginPath(); g.moveTo(39.5, 34 + i * 3.4); g.quadraticCurveTo(36, 35.6 + i * 3.4, 34.4, 34.6 + i * 3.4); g.stroke();
+    }
+    mFill(g, 17, 33, "#2f5a2a", function () {
+      g.moveTo(13.5, 26); g.quadraticCurveTo(32, 13.5, 50.5, 26); g.quadraticCurveTo(47, 31, 43, 28);
+      g.quadraticCurveTo(40, 33, 36, 28.5); g.quadraticCurveTo(32, 34, 28, 28.5);
+      g.quadraticCurveTo(24, 33, 21, 28); g.quadraticCurveTo(17, 31, 13.5, 26);
+    });
+    const VX = [17.5, 23.5, 40.5, 46.5];
+    for (let i = 0; i < 4; i++) {
+      const x = VX[i], sw = (i % 2 ? 1 : -1) * (st ? 1.6 : -1.6), len = 14 + (i % 2) * 5;
+      g.strokeStyle = "#3f7a3a"; g.lineWidth = 0.9;
+      g.beginPath(); g.moveTo(x, 28); g.bezierCurveTo(x + sw, 28 + len * 0.4, x - sw, 28 + len * 0.7, x + sw, 28 + len); g.stroke();
+      mBall(g, x + sw, 28 + len, 1.2, 0.9, "#5aa04a", 0.6, true);
+    }
+    mBall(g, 17, 21.6, 2.6, 1.7, "#b0452e"); mBall(g, 20.6, 19.4, 1.9, 1.3, "#b0452e"); mBall(g, 46, 21, 2.4, 1.6, "#b0452e");
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mBall(g, h[0], h[1], 4.4, 4.1, P.skin);
+      mClaws(g, h[0], h[1], b.atk ? -1.57 : 1.57, 3, 4.6, wood);
+    }
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1;
+      mHorn(g, 32 + s * 5, 14, 32 + s * 17, 3, 2, -2 * s, wood);
+      mHorn(g, 32 + s * 11.5, 8.5, 32 + s * 18.5, 9.5, 1.1, 0, wood);
+      mHorn(g, 32 + s * 9.5, 10, 32 + s * 9, 2.5, 1.1, 0, wood);
+    }
+    mBall(g, 32, 19.5, 7.8, 8.2, mTint(P.skin, -0.2));
+    mPoly(g, [[26, 12.6], [38, 12.6], [39.5, 21], [32, 27.5], [24.5, 21]], "#7a6040");
+    mLine(g, [[32, 13], [32, 17]], "rgba(20,12,6,0.5)", 0.5);
+    mEye(g, 29, 18.4, 1.7, P.eye, false); mEye(g, 35, 18.4, 1.7, P.eye, false);
+    g.fillStyle = "#140c06";
+    g.beginPath(); g.moveTo(32, 20); g.lineTo(31.2, 22); g.lineTo(32.8, 22); g.fill();
+    if (b.atk) { mMouth(g, 32, 24.4, 2.6, 1.9, 0); mGlow(g, 32, 24.4, 5, hexRgb(P.eye), 0.8); }
+    else mLine(g, [[29.4, 24], [30.6, 24.8], [32, 24], [33.4, 24.8], [34.6, 24]], "#140c06", 0.6);
+  } };
+
+  // BONE WARDEN: a crowned skeleton behind a shield of fused ribs. A cold fire where its heart was.
+  MONSTERS.boneWarden = { draw: function (g, P, pose, dead) {
+    const bone = "#d9cfb4", iron = "#5a6070";
+    mShadow(g, 16, dead);
+    mFill(g, 20, 59, "#3a1c22", function () {
+      g.moveTo(18, 22); g.lineTo(46, 22); g.lineTo(50.5, 56); g.lineTo(44, 51); g.lineTo(39, 58.5);
+      g.lineTo(32, 52); g.lineTo(25, 58.5); g.lineTo(20, 51); g.lineTo(13.5, 56);
+    });
+    const b = mBiped(g, { hipY: 45, legW: 2.3, stance: 6.5, torsoY: 33, torsoRx: 11.5, torsoRy: 12.5, torso: "#1a1418",
+                          armW: 2.3, armLen: 19, body: bone, skin: bone, shoulder: iron, foot: bone }, pose);
+    mGlow(g, 32, 33, 8.5, hexRgb(P.eye), 0.8);
+    mHorn(g, 32, 36.5, 32.4, 28, 2.2, 0.8, mDead ? "#1a1418" : P.eye);
+    mLine(g, [[32, 23], [32, 46]], bone, 2);
+    for (let i = 0; i < 5; i++) {
+      const y = 26 + i * 3.6, w = 10.4 - Math.abs(i - 1.5) * 1.3;
+      for (let p = 0; p < 2; p++) {
+        g.strokeStyle = p ? bone : INK; g.lineWidth = p ? 1.5 : 2.4;
+        g.beginPath(); g.moveTo(32 - w, y - 1.6); g.quadraticCurveTo(32, y + 2.6, 32 + w, y - 1.6); g.stroke();
+      }
+    }
+    mPoly(g, [[24, 43.5], [32, 46], [40, 43.5], [37, 49], [32, 47.4], [27, 49]], bone);
+    const hr = b.hands[1], hl = b.hands[0];
+    mBlade(g, hr[0], hr[1], b.atk ? -1.85 : -1.3, 20, 2.3, "#c9c0a8");
+    mBall(g, hr[0], hr[1], 2.6, 2.4, bone);
+    const sx = b.atk ? hl[0] + 7 : hl[0] + 2, sy = b.atk ? hl[1] + 17 : hl[1] - 6;
+    mBall(g, sx, sy, 8.6, 10, "#8a7a5a");
+    for (let i = 0; i < 4; i++) {
+      g.strokeStyle = bone; g.lineWidth = 1.1;
+      g.beginPath(); g.moveTo(sx - 6.5, sy - 5 + i * 3.4); g.quadraticCurveTo(sx, sy - 2.6 + i * 3.4, sx + 6.5, sy - 5 + i * 3.4); g.stroke();
+    }
+    mBall(g, sx, sy - 0.5, 3, 3.1, bone);
+    g.fillStyle = "#14100c";
+    g.beginPath(); g.arc(sx - 1.1, sy - 0.8, 0.8, 0, TAU); g.arc(sx + 1.1, sy - 0.8, 0.8, 0, TAU); g.fill();
+    mBall(g, 32, 17, 8, 8.2, bone);
+    mPoly(g, [[26.6, 22.4], [37.4, 22.4], [36, 26.6 + (b.atk ? 1.8 : 0)], [28, 26.6 + (b.atk ? 1.8 : 0)]], bone);
+    for (let i = 0; i < 5; i++) mLine(g, [[28.6 + i * 1.7, 22.6], [28.6 + i * 1.7, 24.4]], "#14100c", 0.4);
+    g.fillStyle = "#14100c";
+    g.beginPath(); g.ellipse(28.8, 17.2, 2.4, 2.8, 0.15, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(35.2, 17.2, 2.4, 2.8, -0.15, 0, TAU); g.fill();
+    g.beginPath(); g.moveTo(32, 19.6); g.lineTo(31, 21.8); g.lineTo(33, 21.8); g.fill();
+    mEye(g, 28.8, 17.2, 1.3, P.eye, false); mEye(g, 35.2, 17.2, 1.3, P.eye, false);
+    mPoly(g, [[24.4, 12.6], [39.6, 12.6], [40.6, 8.6], [37.6, 11], [35, 6.6], [32, 10.4], [29, 6.6], [26.4, 11], [23.4, 8.6]], iron);
+    mBall(g, 32, 11.6, 1, 1, P.eye, 0, true);
+  } };
+
+  // SLAG TITAN: a furnace that got up and walked. Basalt plates over seams of live metal.
+  MONSTERS.slagTitan = { draw: function (g, P, pose, dead) {
+    const rock = "#3a2c28", rock2 = "#5a443c", hot = P.eye;
+    mShadow(g, 18, dead);
+    const b = mBiped(g, { hipY: 46, legW: 5.2, stance: 9, torsoY: 34, torsoRx: 16, torsoRy: 14.5,
+                          armW: 5, armLen: 20, body: rock, skin: rock2 }, pose);
+    mGlow(g, 32, 35, 12, hexRgb(hot), 0.75);
+    mPoly(g, [[18, 26], [30, 22], [31, 34], [21, 37]], rock2);
+    mPoly(g, [[34, 22], [46, 26], [43, 37], [33, 34]], rock2);
+    mPoly(g, [[22, 39.5], [31, 36.5], [33, 36.5], [42, 39.5], [38, 47.5], [26, 47.5]], rock);
+    mCrack(g, [[31.6, 22], [32, 35.4], [21.6, 38.4]], hot);
+    mCrack(g, [[32, 35.4], [42.4, 38.4]], hot);
+    mCrack(g, [[26, 47.5], [29, 41.5], [35, 41.5], [38, 47.5]], hot);
+    mCrack(g, [[22, 29], [26, 31], [24.5, 34]], hot); mCrack(g, [[41, 28.5], [38, 31.5]], hot);
+    mPoly(g, [[11, 25], [14.5, 14], [18, 21], [21, 15.5], [22.5, 25]], rock);
+    mPoly(g, [[53, 25], [49.5, 14], [46, 21], [43, 15.5], [41.5, 25]], rock);
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mBall(g, h[0], h[1], 5.7, 5.3, rock2);
+      mCrack(g, [[h[0] - 3, h[1] - 1.5], [h[0], h[1] + 0.6], [h[0] + 2.6, h[1] - 2]], hot);
+      if (b.atk) mGlow(g, h[0], h[1], 11, hexRgb(hot), 0.8);
+    }
+    mPoly(g, [[24, 10.5], [40, 10.5], [42, 20], [38, 27.5], [26, 27.5], [22, 20]], rock2);
+    mPoly(g, [[26, 10.5], [28, 5.5], [30.5, 10.5]], rock); mPoly(g, [[33.5, 10.5], [36, 4.5], [38, 10.5]], rock);
+    if (!mDead) {
+      mGlow(g, 28, 17.6, 5, hexRgb(hot), 0.8); mGlow(g, 36, 17.6, 5, hexRgb(hot), 0.8);
+      mPoly(g, [[25.4, 16.4], [30.4, 17.8], [30.4, 19.2], [25.6, 18.8]], "#fff0c0", false);
+      mPoly(g, [[38.6, 16.4], [33.6, 17.8], [33.6, 19.2], [38.4, 18.8]], "#fff0c0", false);
+    }
+    const jaw = b.atk ? 2 : 0;
+    mPoly(g, [[27.4, 21.6], [36.6, 21.6], [35.6, 25.4 + jaw], [28.4, 25.4 + jaw]], "#200a04", false);
+    mGlow(g, 32, 23.6 + jaw / 2, 5.5 + jaw, hexRgb(hot), 0.85);
+    for (let i = 0; i < 4; i++) mPoly(g, [[28.2 + i * 2.2, 21.6], [29.9 + i * 2.2, 21.6], [29, 23.2]], rock, false);
+    mCrack(g, [[24.5, 12], [27, 14.5]], hot); mCrack(g, [[39.6, 12.4], [37.4, 14.6]], hot);
+  } };
+
+  // THE CINDER KING: crowned, winged, and burning from the inside.
+  MONSTERS.boss = { draw: function (g, P, pose, dead) {
+    const st = pose === 1 ? 1 : 0, hot = "#ff8a30", gold = "#e2b23c", armour = "#7a1a14";
+    mShadow(g, 20, dead);
+    for (let k = 0; k < 2; k++) {
+      const s = k ? 1 : -1, X = function (d) { return 32 + s * d; };
+      mFill(g, 2, 46, "#3a0a0c", function () {
+        g.moveTo(X(10), 22); g.quadraticCurveTo(X(25), 0 - st, X(31), 13);
+        g.lineTo(X(27), 21); g.lineTo(X(31.5), 30); g.lineTo(X(25.5), 33.5); g.lineTo(X(28.5), 44.5);
+        g.quadraticCurveTo(X(16), 40, X(10), 34);
+      });
+      mLine(g, [[X(11), 23], [X(24), 6], [X(30.5), 13.5]], "#7a1a1c", 0.8);
+      mLine(g, [[X(24), 6], [X(27), 21]], "#7a1a1c", 0.6); mLine(g, [[X(18), 14], [X(25.5), 33]], "#7a1a1c", 0.6);
+    }
+    const b = mBiped(g, { hipY: 47, legW: 5, stance: 9, torsoY: 34, torsoRx: 16, torsoRy: 15,
+                          armW: 4.8, armLen: 20, body: P.body, skin: P.skin, belly: true, foot: "#1a0808" }, pose);
+    mGlow(g, 32, 36, 10, "255,150,50", 0.75);
+    mCrack(g, [[24, 27], [29, 32], [27, 39.5]], hot); mCrack(g, [[40, 27], [35, 32], [37, 39.5]], hot);
+    mCrack(g, [[29, 32], [35, 32]], hot); mCrack(g, [[32, 32], [32, 43]], hot);
+    mPoly(g, [[21.5, 23], [42.5, 23], [38.5, 28.5], [32, 30.5], [25.5, 28.5]], gold);
+    mBall(g, 32, 26.4, 1.7, 1.7, "#d8303a", 0, true);
+    mBall(g, 15.5, 24, 6.6, 5.3, armour); mBall(g, 48.5, 24, 6.6, 5.3, armour);
+    mHorn(g, 12.5, 21.5, 8, 12, 1.8, 1, BONE);  mHorn(g, 16.5, 20, 15, 11, 1.6, 0.6, BONE);
+    mHorn(g, 51.5, 21.5, 56, 12, 1.8, -1, BONE); mHorn(g, 47.5, 20, 49, 11, 1.6, -0.6, BONE);
+    mPoly(g, [[25, 46], [39, 46], [36.5, 56], [32, 58.5], [27.5, 56]], armour);
+    mLine(g, [[21, 45.6], [43, 45.6]], gold, 1.4);
+    mBall(g, 32, 47.4, 2.9, 2.8, BONE);
+    g.fillStyle = "#140608";
+    g.beginPath(); g.arc(30.9, 47, 0.8, 0, TAU); g.arc(33.1, 47, 0.8, 0, TAU); g.fill();
+    for (let k = 0; k < 2; k++) {
+      const h = b.hands[k];
+      mBall(g, h[0], h[1], 4.9, 4.5, P.skin);
+      mClaws(g, h[0], h[1], b.atk ? -1.57 : 1.57, 4, 5.4, BONE);
+      if (b.atk) { mGlow(g, h[0], h[1] - 5, 13, "255,170,60", 0.95); mBall(g, h[0], h[1] - 5, 3.6, 3.6, "#ffd75e", 0, true); }
+    }
+    mHorn(g, 24, 13.5, 7.5, -1, 3.7, -5.5, BONE); mHorn(g, 40, 13.5, 56.5, -1, 3.7, 5.5, BONE);
+    mHorn(g, 23, 19, 15, 23.5, 2, 2, BONE);       mHorn(g, 41, 19, 49, 23.5, 2, -2, BONE);
+    mBall(g, 32, 17.4, 10.5, 9.6, P.skin);
+    mPoly(g, [[22.5, 14.6], [32, 17], [41.5, 14.6], [40, 11.4], [32, 13.8], [24, 11.4]], P.body, false);
+    mEye(g, 27.4, 17.2, 2.3, P.eye); mEye(g, 36.6, 17.2, 2.3, P.eye);
+    mLine(g, [[31, 19.6], [31.3, 20.8]], "#140608", 0.5); mLine(g, [[33, 19.6], [32.7, 20.8]], "#140608", 0.5);
+    mMouth(g, 32, 23.6, 6.6, b.atk ? 4 : 2.2, 6);
+    if (b.atk) mGlow(g, 32, 24.4, 6, "255,150,50", 0.9);
+    mHorn(g, 29.5, 27, 29, 31, 1, 0.4, P.body); mHorn(g, 32, 27.4, 32, 32.5, 1.1, 0, P.body); mHorn(g, 34.5, 27, 35, 31, 1, -0.4, P.body);
+    mPoly(g, [[23.4, 10.6], [40.6, 10.6], [42, 4.4], [37.6, 8], [35, 2.4], [32, 7], [29, 2.4], [26.4, 8], [22, 4.4]], gold);
+    mBall(g, 32, 8.8, 1.3, 1.3, "#d8303a", 0, true); mBall(g, 27, 9.2, 0.9, 0.9, "#8ad8ff", 0, true); mBall(g, 37, 9.2, 0.9, 0.9, "#8ad8ff", 0, true);
+    mGlow(g, 12, 44, 2.6, "255,170,60", 0.7); mGlow(g, 53, 38, 2.2, "255,170,60", 0.7); mGlow(g, 46, 52, 2.4, "255,170,60", 0.6);
+  } };
+
+  // What is left: a pool of blood and the body on its side, flattened as if seen from above.
+  function mCorpse(g, P, def) {
+    g.fillStyle = def.blood || "rgba(58,8,10,0.9)";
+    g.beginPath(); g.ellipse(32, 59, 24, 4.4, 0, 0, TAU); g.fill();
+    g.fillStyle = "rgba(120,16,20,0.55)";
+    g.beginPath(); g.ellipse(29, 58.6, 15, 2.6, 0, 0, TAU); g.fill();
+    g.save();
+    g.translate(32, 57.4); g.scale(1, 0.37); g.rotate(-1.43); g.translate(-32, -38);
+    mDead = true;
+    try { def.draw(g, P, 0, true); } finally { mDead = false; }
+    g.restore();
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = "rgba(20,4,6,0.4)"; g.fillRect(0, 0, 64, 64);
+    g.globalCompositeOperation = "source-over";
   }
 
-  // BOSS - towering horned demon lord
-  function buildBoss(pal) {
-    function frame(pose) {
-      return mkTex(TEX, function (g) {
-        if (pose === 4) {
-          g.fillStyle = "#2a0505"; g.beginPath(); g.ellipse(32, 58, 26, 6, 0, 0, 7); g.fill();
-          g.fillStyle = "#8a1010"; g.globalAlpha = 0.6; g.beginPath(); g.ellipse(32, 56, 18, 4, 0, 0, 7); g.fill();
-          g.globalAlpha = 1;
-          g.fillStyle = pal.body; g.beginPath(); g.ellipse(28, 48, 18, 10, -0.25, 0, 7); g.fill();
-          g.fillStyle = pal.skin; g.beginPath(); g.ellipse(42, 40, 10, 9, 0.5, 0, 7); g.fill();
-          g.fillStyle = "#d8c9a8";
-          g.beginPath(); g.moveTo(16, 44); g.lineTo(6, 28); g.lineTo(20, 40); g.fill();
-          g.beginPath(); g.moveTo(48, 42); g.lineTo(60, 30); g.lineTo(46, 40); g.fill();
-          return;
-        }
-        const bodyC = pose === 3 ? "#c07060" : pal.body;
-        const skinC = pose === 3 ? "#e0a090" : pal.skin;
-        // shadow
-        g.fillStyle = "rgba(0,0,0,0.4)"; g.beginPath(); g.ellipse(32, 62, 16, 3, 0, 0, 7); g.fill();
-        // massive legs
-        g.fillStyle = "#2a0808";
-        g.fillRect(18, 42, 12, 18); g.fillRect(34, 42, 12, 18);
-        g.fillStyle = bodyC;
-        g.fillRect(19, 42, 10, 16); g.fillRect(35, 42, 10, 16);
-        g.fillStyle = "#1a0404"; g.fillRect(19, 48, 10, 2); g.fillRect(35, 50, 10, 2);
-        g.fillStyle = "#0a0202"; g.fillRect(17, 56, 14, 5); g.fillRect(33, 56, 14, 5);
-        g.fillStyle = "#d8c9a8";
-        g.fillRect(16, 58, 3, 4); g.fillRect(28, 58, 3, 4); g.fillRect(32, 58, 3, 4); g.fillRect(44, 58, 3, 4);
-        // huge torso
-        g.fillStyle = "#1a0404"; g.beginPath(); g.ellipse(32, 32, 18, 18, 0, 0, 7); g.fill();
-        g.fillStyle = bodyC; g.beginPath(); g.ellipse(32, 31, 16, 16, 0, 0, 7); g.fill();
-        g.fillStyle = skinC; g.globalAlpha = 0.3; g.beginPath(); g.ellipse(32, 34, 10, 10, 0, 0, 7); g.fill();
-        g.globalAlpha = 1;
-        // spine spikes
-        g.fillStyle = "#3a1010";
-        for (let i = 0; i < 4; i++) {
-          g.beginPath();
-          g.moveTo(32, 14 + i * 6);
-          g.lineTo(28, 20 + i * 6);
-          g.lineTo(36, 20 + i * 6);
-          g.fill();
-        }
-        // abs / scars
-        g.fillStyle = "rgba(10,2,2,0.5)";
-        g.fillRect(26, 28, 12, 1.5); g.fillRect(26, 33, 12, 1.5); g.fillRect(26, 38, 12, 1.5);
-        g.fillStyle = "#5a1010"; g.fillRect(24, 26, 2, 14); // scar
-        // arms
-        g.fillStyle = skinC;
-        if (pose === 2) {
-          g.fillRect(4, 12, 10, 22); g.fillRect(50, 12, 10, 22);
-          g.fillStyle = bodyC; g.fillRect(5, 18, 8, 5); g.fillRect(51, 18, 8, 5);
-          g.fillStyle = "#e8e0c8";
-          g.fillRect(2, 8, 12, 7); g.fillRect(50, 8, 12, 7);
-          g.fillStyle = "#d8c9a8";
-          for (let i = 0; i < 4; i++) {
-            g.fillRect(2 + i * 3, 5, 2, 5);
-            g.fillRect(50 + i * 3, 5, 2, 5);
-          }
-          // fire in hands
-          g.fillStyle = "#ffd75e"; g.globalAlpha = 0.7;
-          g.beginPath(); g.arc(8, 10, 6, 0, 7); g.fill();
-          g.beginPath(); g.arc(56, 10, 6, 0, 7); g.fill();
-          g.globalAlpha = 1;
-        } else {
-          g.fillRect(8, 26, 10, 18); g.fillRect(46, 26, 10, 18);
-          g.fillStyle = "#d8c9a8";
-          g.fillRect(7, 42, 3, 5); g.fillRect(14, 42, 3, 5);
-          g.fillRect(47, 42, 3, 5); g.fillRect(54, 42, 3, 5);
-        }
-        // head
-        g.fillStyle = "#1a0404"; g.beginPath(); g.ellipse(32, 14, 13, 12, 0, 0, 7); g.fill();
-        g.fillStyle = skinC; g.beginPath(); g.ellipse(32, 13, 11, 10, 0, 0, 7); g.fill();
-        g.fillStyle = bodyC; g.fillRect(22, 8, 20, 4); // brow
-        // massive horns
-        g.fillStyle = "#d8c9a8";
-        g.beginPath(); g.moveTo(20, 8); g.lineTo(6, -2); g.lineTo(24, 10); g.fill();
-        g.beginPath(); g.moveTo(44, 8); g.lineTo(58, -2); g.lineTo(40, 10); g.fill();
-        g.fillStyle = "#8a5a20"; g.globalAlpha = 0.6;
-        g.beginPath(); g.moveTo(20, 8); g.lineTo(10, 1); g.lineTo(23, 9); g.fill();
-        g.beginPath(); g.moveTo(44, 8); g.lineTo(54, 1); g.lineTo(41, 9); g.fill();
-        g.globalAlpha = 1;
-        // crown spikes
-        g.fillStyle = "#ffd75e";
-        g.fillRect(28, 2, 2, 5); g.fillRect(32, 0, 2, 6); g.fillRect(36, 2, 2, 5);
-        // eyes
-        g.fillStyle = pose === 3 ? "#fff" : pal.eye;
-        g.fillRect(24, 11, 6, 6); g.fillRect(35, 11, 6, 6);
-        g.fillStyle = "rgba(255,215,94,0.4)";
-        g.beginPath(); g.arc(27, 14, 6, 0, 7); g.fill();
-        g.beginPath(); g.arc(38, 14, 6, 0, 7); g.fill();
-        g.fillStyle = "#e33"; g.fillRect(25, 12, 3, 4); g.fillRect(36, 12, 3, 4);
-        // mouth
-        g.fillStyle = "#1a0404"; g.fillRect(26, 20, 13, 5);
-        if (pose === 2) {
-          g.fillStyle = "#fff"; g.fillRect(27, 20, 3, 5); g.fillRect(36, 20, 3, 5);
-          g.fillStyle = "#c9333f"; g.fillRect(30, 22, 5, 3);
-        }
-      });
-    }
-    return [frame(0), frame(1), frame(2), frame(3), frame(4)];
+  // Five frames per monster: two walk frames, an attack, a pain flash, the remains.
+  function buildMonster(type) {
+    const def = MONSTERS[type] || MONSTERS.imp, P = (ETYPES[type] || ETYPES.imp).pal;
+    const frame = function (paint) {
+      const c = document.createElement("canvas");
+      c.width = c.height = SPR;
+      const g = c.getContext("2d");
+      g.scale(SPR / 64, SPR / 64);
+      g.lineJoin = "round"; g.lineCap = "round";
+      paint(g);
+      return c;
+    };
+    return [
+      frame(function (g) { def.draw(g, P, 0, false); }),
+      frame(function (g) { def.draw(g, P, 1, false); }),
+      frame(function (g) { def.draw(g, P, 2, false); }),
+      frame(function (g) {
+        g.save(); g.translate(32, 60); g.rotate(0.09); g.translate(-30.5, -60);
+        def.draw(g, P, 0, false);
+        g.restore();
+        g.globalCompositeOperation = "source-atop";
+        g.fillStyle = "rgba(255,236,224,0.46)"; g.fillRect(0, 0, 64, 64);
+      }),
+      frame(function (g) { if (def.dead) def.dead(g, P); else mCorpse(g, P, def); })
+    ];
   }
 
   function buildItems() {
@@ -1562,27 +2214,7 @@
     const pxw = (canvas.clientWidth || 640) * Math.min(2, window.devicePixelRatio || 1);
     this.setResolution(pxw >= 900 ? 3 : 2);
     this.tex = buildTextures();
-    this.sprites = {
-      imp: buildDemon(ETYPES.imp.pal, { horns: true }),
-      caster: buildDemon(ETYPES.caster.pal, { horns: true, spikes: true }),
-      brute: buildDemon(ETYPES.brute.pal, { horns: true, bulk: true, spikes: true }),
-      boss: buildBoss(ETYPES.boss.pal),
-      wraith: buildWraith(ETYPES.wraith.pal),
-      gunner: buildGunner(ETYPES.gunner.pal),
-      lurker: buildDemon(ETYPES.lurker.pal, { horns: false, spikes: true }),
-      nightmare: buildDemon(ETYPES.nightmare.pal, { horns: true, bulk: true, spikes: true }),
-      hound: buildDemon(ETYPES.hound.pal, { horns: false, spikes: true }),
-      ogre: buildDemon(ETYPES.ogre.pal, { horns: true, bulk: true, spikes: true }),
-      jelly: buildDemon(ETYPES.jelly.pal, { horns: false, spikes: false }),
-      arachnid: buildDemon(ETYPES.arachnid.pal, { horns: false, spikes: true }),
-      cultist: buildDemon(ETYPES.cultist.pal, { horns: true, spikes: false }),
-      vulture: buildWraith(ETYPES.vulture.pal),
-      knight: buildDemon(ETYPES.knight.pal, { horns: false, bulk: true, spikes: true }),
-      egg: buildDemon(ETYPES.egg.pal, { horns: false, spikes: false }),
-      swampLord: buildDemon(ETYPES.swampLord.pal, { horns: true, bulk: true, spikes: true }),
-      boneWarden: buildDemon(ETYPES.boneWarden.pal, { horns: false, bulk: true, spikes: true }),
-      slagTitan: buildDemon(ETYPES.slagTitan.pal, { horns: true, bulk: true, spikes: true })
-    };
+    this.sprites = {};       // monster frames, painted the first time a type is needed (see spr)
     this.items = buildItems();
     this.guns = buildGuns();
     this.keys = {};
@@ -1615,7 +2247,7 @@
     this.hitMark = 0; this.killMark = 0; this.hitStop = 0; this.swayX = 0; this.turnV = 0;
     this.mdownAlt = false;
     // scratch tile used to bake fog, light and hit flashes into a sprite before slicing it
-    this.scv = document.createElement("canvas"); this.scv.width = this.scv.height = TEX;
+    this.scv = document.createElement("canvas"); this.scv.width = this.scv.height = SPR;
     this.sctx = this.scv.getContext("2d");
     this.running = true;
     this._last = performance.now();
@@ -2060,9 +2692,18 @@
     this.loadLevel(0);
     this.mode = "play";
   };
+  // the five frames for a monster type: [walk, walk, attack, pain, dead]
+  Game.prototype.spr = function (type) {
+    return this.sprites[type] || (this.sprites[type] = buildMonster(type));
+  };
   Game.prototype.loadLevel = function (idx) {
     this.levelIdx = idx;
     this.L = parseLevel(idx);
+    // paint this level's monsters now, so nothing hitches the first time one appears
+    for (let i = 0; i < this.L.enemies.length; i++) {
+      this.spr(this.L.enemies[i].type);
+      if (this.L.enemies[i].type === "egg") this.spr("arachnid");
+    }
     this.px = this.L.px; this.py = this.L.py;
     this.dx = 1; this.dy = 0; this.plx = 0; this.ply = FOV_PLANE;
     this.kills = 0; this.itemsGot = 0; this.time = 0; this.secretsFound = 0;
@@ -3500,22 +4141,28 @@
       let img, yOff = 0, alpha = 1, flash = 0, wind = 0, windRgb = null;
       if (sp.e) {
         const e = sp.e;
-        const frames = this.sprites[e.type];
+        const frames = this.spr(e.type);
         img = e.state === "dead" ? frames[4]
             : e.state === "pain" ? frames[3]
             : e.state === "attack" ? frames[2]
             : frames[(e.animT | 0) % 2];
+        const unit = size;                                   // one wall height at this distance
         size = (size * e.cfg.scale) | 0;
-        yOff = e.cfg.scale > 1 ? -(size * (e.cfg.scale - 1) * 0.18) : 0;
-        if (e.cfg.ghost && e.state !== "dead") {
-          alpha = 0.5 + 0.22 * Math.sin(e.blink * 6);       // spectral shimmer
-          yOff -= size * (0.06 + 0.04 * Math.sin(e.blink * 3)); // float
+        // feet on the floor whatever the size; ghosts and drifters hang in the air
+        yOff = (unit - size) / 2;
+        if (e.state !== "dead") {
+          if (e.cfg.ghost) {
+            alpha = 0.62 + 0.2 * Math.sin(e.blink * 6);      // spectral shimmer
+            yOff -= unit * (0.15 + 0.04 * Math.sin(e.blink * 3));
+          } else if (e.cfg.hover) {
+            yOff -= unit * (e.cfg.hover + 0.025 * Math.sin(this.time * 2.4 + e.x * 3));
+          }
         }
         if (e.hitT > 0) flash = Math.min(1, e.hitT / 0.1);
         if (e.wind > 0 && e.state !== "dead") { wind = e.wind; windRgb = PROJ_RGB[e.type] || "255,138,80"; }
       } else if (sp.ally) {
         // co-op wraith ally: translucent cyan billboard
-        const fr = this.sprites.wraith;
+        const fr = this.spr("wraith");
         img = fr[(sp.ally.animT | 0) % 2];
         size = (size * 0.9) | 0;
         alpha = 0.5 + 0.15 * Math.sin(sp.ally.animT * 2);
@@ -3555,23 +4202,23 @@
         if (dd < l.r2) { let a = 1 - dd / l.r2; a = a * a * l.k; if (a > la) { la = a; lrgb = l.rgb; } }
       }
       if (la > 0) fogI = (fogI * (1 - Math.min(1, la * 1.5))) | 0;
-      let src = img;
+      let src = img, sw = img.width;                       // monsters and items are different sizes
       if (fogI > 1 || la > 0.08 || flash > 0) {
         s2.globalCompositeOperation = "copy"; s2.globalAlpha = 1;
-        s2.drawImage(img, 0, 0, TEX, TEX);
+        s2.drawImage(img, 0, 0, SPR, SPR);
         s2.globalCompositeOperation = "source-atop";
-        if (fogI > 1) { s2.fillStyle = FOG_STYLE[fogI]; s2.fillRect(0, 0, TEX, TEX); }
-        if (la > 0.08) { s2.fillStyle = lightStyles(lrgb)[Math.min(16, (la * 14) | 0)]; s2.fillRect(0, 0, TEX, TEX); }
-        if (flash > 0) { s2.globalAlpha = flash * 0.85; s2.fillStyle = "#fff"; s2.fillRect(0, 0, TEX, TEX); s2.globalAlpha = 1; }
-        src = this.scv;
+        if (fogI > 1) { s2.fillStyle = FOG_STYLE[fogI]; s2.fillRect(0, 0, SPR, SPR); }
+        if (la > 0.08) { s2.fillStyle = lightStyles(lrgb)[Math.min(16, (la * 14) | 0)]; s2.fillRect(0, 0, SPR, SPR); }
+        if (flash > 0) { s2.globalAlpha = flash * 0.85; s2.fillStyle = "#fff"; s2.fillRect(0, 0, SPR, SPR); s2.globalAlpha = 1; }
+        src = this.scv; sw = SPR;
       }
 
       const colW = Math.max(1, (size / 48) | 0); // finer strips = cleaner wall clipping
       if (alpha < 1) g.globalAlpha = alpha;
       for (let cx = Math.max(0, x0); cx < Math.min(W, x0 + size); cx += colW) {
         if (this.zbuf[cx] <= trY) continue;
-        const u = ((cx - x0) / size) * TEX;
-        g.drawImage(src, u, 0, Math.max(1, (colW / size) * TEX), TEX, cx, y0, colW, size);
+        const u = ((cx - x0) / size) * sw;
+        g.drawImage(src, u, 0, Math.max(1, (colW / size) * sw), sw, cx, y0, colW, size);
       }
       if (alpha < 1) g.globalAlpha = 1;
 
@@ -4674,8 +5321,8 @@
 
     // the demons wait in the flames
     g.globalAlpha = 0.92;
-    g.drawImage(this.sprites.imp[(t * 2 | 0) % 2], 6, 78, 78, 78);
-    g.drawImage(this.sprites.boss[(t * 2 | 0) % 2], 222, 60, 96, 96);
+    g.drawImage(this.spr("imp")[(t * 2 | 0) % 2], 6, 78, 78, 78);
+    g.drawImage(this.spr("boss")[(t * 2 | 0) % 2], 222, 60, 96, 96);
     g.globalAlpha = 1;
 
     // fire along the bottom, stretched soft, plus rising embers

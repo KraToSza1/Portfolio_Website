@@ -141,9 +141,9 @@ const CONFIG = {
     METEOR_PROB: 0.001,
     METEOR_MAX: 1
   },
-  CAMERA: { ZOOM: reduceMotion ? 1.35 : 1.85, RETURN_DELAY: 180 },
+  CAMERA: { ZOOM: reduceMotion ? 1.35 : 1.85, RETURN_DELAY: 180, LAND_HOLD: 300 },
   UI: { SHOW_CROSSHAIR: false },
-  SHIP: { FLIGHT_MS: reduceMotion ? 500 : 900, ARC_HEIGHT: 0.18, LAND_SCALE: 0.55, ANGLE_OFFSET: 0 },
+  SHIP: { FLIGHT_MS: reduceMotion ? 500 : 850, LAND_MS: 950, ARC_HEIGHT: 0.18, LAND_SCALE: 0.55, APPROACH_SCALE: 0.6, ANGLE_OFFSET: 0 },
   AUTOPILOT_IDLE_MS: Infinity,
 
   WARP: {
@@ -221,7 +221,10 @@ function getWarpGlow(){
 }
 
 // 3D ship state (Three.js only)
-let ship = { x: 0, y: 0, angle: -90, moving: false, onArrive: null, path: null, t0: 0, dur: CONFIG.SHIP.FLIGHT_MS };
+// phase: idle | cruise | landing. land: 0 flying .. 1 standing on a planet.
+// site: the planet it is parked on. next: the planet it is about to land on.
+let ship = { x: 0, y: 0, angle: -90, scale: 1, moving: false, onArrive: null, path: null, t0: 0, dur: CONFIG.SHIP.FLIGHT_MS,
+             phase: "idle", land: 0, land0: 0, site: null, next: null, quiet: false, a0: 0, s0: 1, s1: 1, spin: 0 };
 
 // DPI + input
 let dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -339,6 +342,7 @@ function resizeAll() {
               ship.y || (height*0.86),
               ship.angle);
   if (typeof layoutAllRooms === "function") layoutAllRooms();
+  if (typeof reseatShip === "function") reseatShip();
 }
 const onResize = throttleRAF(() => { updateViewportVars(); resizeAll(); });
 addEventListener("resize", onResize, { passive:true });
@@ -1340,7 +1344,7 @@ function bindCaseGalleries(root){
 function statusBadge(status){
   if (status === "live") return `<span class="status-badge status-badge--live">Live</span>`;
   if (status === "built") return `<span class="status-badge status-badge--built">Built</span>`;
-  if (status === "prototype") return `<span class="status-badge">Prototype</span>`;
+  if (status === "prototype") return `<span class="status-badge status-badge--proto">Prototype</span>`;
   return "";
 }
 
@@ -3009,28 +3013,57 @@ const CASE_BY_KEY = {
   MP: CASE_MP, FOREX: CASE_FOREX
 };
 
-function projectsHTML(){
-  const cards = PROJECTS.map((p, i) => {
-    const badge = statusBadge(p.status);
-    const thumb = p.thumb
-      ? `<div class="card__media"><img class="card__thumb" src="${p.thumb}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.style.display='none'"></div>`
-      : "";
-    const linkHtml = (p.links||[]).map(l => {
-      if (l.arcade) return `<button type="button" class="link-btn" data-open-arcade>${l.label}</button>`;
-      if (l.case && CASE_BY_KEY[l.case]) {
-        return `<button type="button" class="link-btn" data-case="${l.case}">${l.label}</button>`;
-      }
-      if (!l.href) return "";
-      return `<a class="link-btn" href="${l.href}" target="_blank" rel="noopener">${l.label}</a>`;
-    }).join("");
-    return `
-    <article class="card card--project" style="--card-i:${i}">
-      ${thumb}
+// ---------- Projects browser: status filters, search, pages ----------
+// The catalogue is too long for one scroll, so the panel shows a page at a
+// time. The view is remembered while the site stays open, so coming back from
+// a case study lands on the same page.
+const PROJ_VIEW = { filter: "all", q: "", page: 1, size: 6 };
+const PROJ_FILTERS = [["all", "All"], ["live", "Live"], ["built", "Built"], ["prototype", "Prototype"]];
+const PROJ_COVER_HUES = [200, 42, 265, 158, 350, 222];        // cyan, gold, violet, mint, coral, blue
+const PROJ_BACK_HTML = `<button type="button" class="crumb" data-back-projects>All projects</button>`;
+const projEsc = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+function projPageSize(){
+  return (typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches) ? 4 : 6;
+}
+function projMatches(p){
+  if (PROJ_VIEW.filter !== "all" && p.status !== PROJ_VIEW.filter) return false;
+  const q = PROJ_VIEW.q.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [p.title, p.summary, (p.requires || []).join(" "), (p.does || []).join(" ")].join(" ").toLowerCase();
+  return q.split(/\s+/).every(w => hay.includes(w));
+}
+
+function projectCardHTML(p, i){
+  const n = PROJECTS.indexOf(p) + 1;
+  // every card gets cover art, so the ones without a screenshot still fill the grid
+  const words = p.title.replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/);
+  const mono = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
+  let h = 0;
+  for (let k = 0; k < p.title.length; k++) h = (h * 31 + p.title.charCodeAt(k)) >>> 0;
+  const hue = PROJ_COVER_HUES[h % PROJ_COVER_HUES.length];
+  const img = p.thumb
+    ? `<img class="card__thumb" src="${p.thumb}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+    : "";
+  const linkHtml = (p.links||[]).map((l, li) => {
+    const cls = "link-btn" + (li === 0 ? " link-btn--primary" : "");
+    if (l.arcade) return `<button type="button" class="${cls}" data-open-arcade>${l.label}</button>`;
+    if (l.case && CASE_BY_KEY[l.case]) {
+      return `<button type="button" class="${cls}" data-case="${l.case}">${l.label}</button>`;
+    }
+    if (!l.href) return "";
+    return `<a class="${cls}" href="${l.href}" target="_blank" rel="noopener">${l.label}</a>`;
+  }).join("");
+  return `
+    <article class="card card--project" style="--card-i:${i};--h:${hue}">
+      <div class="card__media">
+        <div class="card__cover" aria-hidden="true"><span>${mono}</span></div>
+        ${img}
+        <span class="card__status">${statusBadge(p.status)}</span>
+        <span class="card__num" aria-hidden="true">${String(n).padStart(2, "0")}</span>
+      </div>
       <div class="card__body">
-        <div class="case__heading">
-          <h3 class="card__title">${p.title}</h3>
-          ${badge}
-        </div>
+        <h3 class="card__title">${p.title}</h3>
         <p class="card__desc">${p.summary}</p>
         <h4 class="card__sub">What it does</h4>
         <ul class="list">${p.does.map(d=>`<li>${d}</li>`).join("")}</ul>
@@ -3039,12 +3072,168 @@ function projectsHTML(){
         ${linkHtml ? `<div class="link-row">${linkHtml}</div>` : ""}
       </div>
     </article>`;
+}
+
+// page numbers to show: all of them when there are few, otherwise the ends
+// plus the pages around the current one (0 marks a gap)
+function projPageList(page, pages){
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  const out = [1];
+  const a = Math.max(2, page - 1), b = Math.min(pages - 1, page + 1);
+  if (a > 2) out.push(0);
+  for (let i = a; i <= b; i++) out.push(i);
+  if (b < pages - 1) out.push(0);
+  out.push(pages);
+  return out;
+}
+function projPagerHTML(page, pages){
+  const chev = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const nums = projPageList(page, pages).map(n => n === 0
+    ? `<span class="pager__gap" aria-hidden="true">· ·</span>`
+    : `<button type="button" class="pager__num${n === page ? " is-active" : ""}" data-page="${n}" aria-label="Page ${n}"${n === page ? ' aria-current="page"' : ""}>${n}</button>`
+  ).join("");
+  return `
+    <button type="button" class="pager__btn" data-page="prev" aria-label="Previous page"${page <= 1 ? " disabled" : ""}>${chev("M14.7 5.3a1 1 0 0 1 0 1.4L9.4 12l5.3 5.3a1 1 0 1 1-1.4 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.4 0z")}<span>Prev</span></button>
+    <div class="pager__nums">${nums}</div>
+    <span class="pager__label">Page ${page} of ${pages}</span>
+    <button type="button" class="pager__btn" data-page="next" aria-label="Next page"${page >= pages ? " disabled" : ""}><span>Next</span>${chev("M9.3 5.3a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4l-6 6a1 1 0 1 1-1.4-1.4l5.3-5.3-5.3-5.3a1 1 0 0 1 0-1.4z")}</button>`;
+}
+
+function projectsHTML(){
+  const counts = { all: PROJECTS.length };
+  PROJECTS.forEach(p => { counts[p.status] = (counts[p.status] || 0) + 1; });
+  const chips = PROJ_FILTERS.map(([key, label]) => {
+    const on = PROJ_VIEW.filter === key;
+    return `<button type="button" class="proj-chip${on ? " is-active" : ""}" data-filter="${key}" aria-pressed="${on}">${label}<span>${counts[key] || 0}</span></button>`;
   }).join("");
   return `
-    <p class="projects-intro">Shipped products, client storefronts, and game systems, with live work first. The main projects are in the solar system. The Milky Way and Andromeda hold the rest.</p>
-    <div class="grid-cards">${cards}</div>
-    <p style="margin-top:12px">Want the source or a deeper walkthrough? <a href="${LINKS.email}">Email me</a>, or jump to <strong>Solar System</strong> for the full case studies.</p>`;
+    <div class="projects" data-projects>
+      <p class="projects-intro">Shipped products, client storefronts, and game systems, with live work first. The main projects are in the solar system. The Milky Way and Andromeda hold the rest.</p>
+      <div class="proj-bar">
+        <div class="proj-filters" role="group" aria-label="Filter projects by status">${chips}</div>
+        <label class="proj-search">
+          <span class="sr-only">Search projects</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.05l4.25 4.24-1.42 1.42-4.24-4.25A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
+          <input type="search" class="proj-search__input" placeholder="Search by name or tech" value="${projEsc(PROJ_VIEW.q)}" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="proj-meta">
+        <span data-proj-count aria-live="polite"></span>
+        <span data-proj-pageof></span>
+      </div>
+      <div class="grid-cards proj-grid" data-proj-grid></div>
+      <nav class="pager" data-proj-pager aria-label="Project pages"></nav>
+      <p class="projects-outro">Want the source or a deeper walkthrough? <a href="${LINKS.email}">Email me</a>, or jump to <strong>Solar System</strong> for the full case studies.</p>
+    </div>`;
 }
+
+// Draw the current page. moved = the visitor changed page, so bring the top
+// of the list back into view.
+function renderProjects(root, moved){
+  const grid = root.querySelector("[data-proj-grid]");
+  const pager = root.querySelector("[data-proj-pager]");
+  if (!grid || !pager) return;
+  const list = PROJECTS.filter(projMatches);
+  const size = PROJ_VIEW.size = projPageSize();
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  PROJ_VIEW.page = Math.min(pages, Math.max(1, PROJ_VIEW.page));
+  const from = (PROJ_VIEW.page - 1) * size;
+  const shown = list.slice(from, from + size);
+
+  grid.innerHTML = shown.length
+    ? shown.map((p, i) => projectCardHTML(p, i)).join("")
+    : `<div class="proj-empty"><p>Nothing matches that.</p><button type="button" class="link-btn" data-proj-reset>Show all projects</button></div>`;
+
+  const count = root.querySelector("[data-proj-count]"), pageof = root.querySelector("[data-proj-pageof]");
+  if (count) count.textContent = list.length
+    ? `Showing ${from + 1} to ${from + shown.length} of ${list.length} ${list.length === 1 ? "project" : "projects"}`
+    : "No projects found";
+  if (pageof) pageof.textContent = pages > 1 ? `Page ${PROJ_VIEW.page} of ${pages}` : "";
+
+  pager.hidden = pages < 2;
+  pager.innerHTML = pages < 2 ? "" : projPagerHTML(PROJ_VIEW.page, pages);
+  root.querySelectorAll(".proj-chip").forEach(c => {
+    const on = c.dataset.filter === PROJ_VIEW.filter;
+    c.classList.toggle("is-active", on);
+    c.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+
+  if (moved) {
+    const panel = root.closest(".landing__panel"), bar = root.querySelector(".proj-bar");
+    if (panel && bar) {
+      const head = panel.querySelector(".landing__head");
+      const top = bar.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop
+                - (head ? head.offsetHeight : 0) - 10;
+      if (panel.scrollTop > top) panel.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? "auto" : "smooth" });
+    }
+  }
+}
+
+function projGoTo(root, where){
+  const before = PROJ_VIEW.page;
+  if (where === "prev") PROJ_VIEW.page--;
+  else if (where === "next") PROJ_VIEW.page++;
+  else PROJ_VIEW.page = parseInt(where, 10) || 1;
+  renderProjects(root, true);
+  return PROJ_VIEW.page !== before;
+}
+
+function bindProjectsBrowser(scope){
+  const root = scope.querySelector("[data-projects]");
+  if (!root) return;
+  const input = root.querySelector(".proj-search__input");
+  renderProjects(root, false);
+
+  // one listener for everything inside the browser: the cards are redrawn on
+  // every page change, so nothing is bound to them directly
+  root.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-filter],[data-page],[data-proj-reset],[data-case],[data-open-arcade]");
+    if (!el || !root.contains(el)) return;
+    if (el.hasAttribute("data-filter")) {
+      PROJ_VIEW.filter = el.dataset.filter; PROJ_VIEW.page = 1;
+      renderProjects(root, false);
+    } else if (el.hasAttribute("data-page")) {
+      const where = el.dataset.page;
+      projGoTo(root, where);
+      // the pager was redrawn: put keyboard focus back where it was
+      const again = root.querySelector(`.pager [data-page="${where}"]:not([disabled])`) || root.querySelector(".pager__num.is-active");
+      if (again) again.focus({ preventScroll: true });
+    } else if (el.hasAttribute("data-proj-reset")) {
+      PROJ_VIEW.filter = "all"; PROJ_VIEW.q = ""; PROJ_VIEW.page = 1;
+      if (input) input.value = "";
+      renderProjects(root, false);
+    } else if (el.hasAttribute("data-case")) {
+      const cs = CASE_BY_KEY[el.dataset.case];
+      if (cs) openLanding(cs.title, PROJ_BACK_HTML + caseStudyHTML(cs), "case");
+    } else if (el.hasAttribute("data-open-arcade")) {
+      openArcadePanel();
+    }
+  });
+  if (input) input.addEventListener("input", () => {
+    PROJ_VIEW.q = input.value; PROJ_VIEW.page = 1;
+    renderProjects(root, false);
+  });
+}
+
+function openProjects(){ openLanding("Projects", projectsHTML(), "projects"); }
+function openProjectsRoot(){
+  return (landing && !landing.hidden) ? landing.querySelector("[data-projects]") : null;
+}
+// left and right arrow keys turn the page
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const root = openProjectsRoot();
+  if (!root || (lightbox && !lightbox.hidden)) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+  if (projGoTo(root, e.key === "ArrowLeft" ? "prev" : "next")) e.preventDefault();
+});
+// a phone shows fewer cards per page than a desktop: redraw if that changes
+addEventListener("resize", () => {
+  const root = openProjectsRoot();
+  if (root && projPageSize() !== PROJ_VIEW.size) renderProjects(root, false);
+}, { passive: true });
 
 // ---------- Contact ----------
 const CONTACT_HTML = `
@@ -3165,7 +3354,7 @@ const ROOMS = [
   { targets: [
     { name: NAMES[0], px: 18, py: 26, r: 46, planet: PLANETS.amber,  label: "About Me",        action: () => openLanding("About Me", aboutHTMLPanel), warp: "theme-magma" },
     // ring tilt variations added
-    { name: NAMES[7], px: 47, py: 42, r: 36, planet: PLANETS.aqua,   label: "Projects",        action: () => openLanding("Projects", projectsHTML()), warp: "theme-cyan",   ringTilt:  0.32 },
+    { name: NAMES[7], px: 47, py: 42, r: 36, planet: PLANETS.aqua,   label: "Projects",        action: () => openProjects(), warp: "theme-cyan",   ringTilt:  0.32 },
     { name: NAMES[9], px: 60, py: 18, r: 34, planet: PLANETS.violet, label: "Certifications",  action: () => openLanding("Certifications", certificationsHTML()), warp: "theme-violet", ringTilt: -0.38 },
     { name: SKILLS_PLANET.name, px: 75, py: 68, r: SKILLS_PLANET.r, planet: SKILLS_PLANET.planet, label: SKILLS_PLANET.label, action: () => openLanding("Skills", renderSkillsHTML()), asteroids: SKILLS_PLANET.asteroids, warp: WARP_THEME[skillsCfg.palette || "violet"] || "theme-violet" },
     { name: "Aurum", px: 78, py: 22, mobilePy: 48, r: 42, planet: PLANETS.amber, label: "Work With Me", action: () => openLanding("Work With Me", workWithMeHTML()), warp: "theme-magma", noSprite: true },
@@ -3475,6 +3664,7 @@ function setRoom(i){
   TARGETS = ROOMS[currentRoom].targets;
   if (missionStarted) buildPlanetTextures(TARGETS);
   if (typeof buildQuickNav === "function") buildQuickNav();
+  if (missionStarted && typeof shipGoHome === "function") shipGoHome();
 }
 
 // ========================== ASTEROIDS / PLANET TEXTURES ==========================
@@ -4035,8 +4225,14 @@ function drawStation(){
   uictx.strokeStyle = "rgba(140,180,230,0.4)";
   uictx.lineWidth = 1;
   uictx.stroke();
+  // Centre the text in the plate ourselves: drawTargets leaves the baseline at
+  // "top", which used to push the name down over the bottom edge.
   uictx.fillStyle = "#d5e6ff";
-  uictx.fillText(label, x - lw / 2, ly);
+  uictx.textAlign = "center";
+  uictx.textBaseline = "middle";
+  uictx.fillText(label, x, by + bh / 2 + 0.5);
+  uictx.textAlign = "start";
+  uictx.textBaseline = "top";
 }
 
 function drawTargets(){
@@ -4120,7 +4316,8 @@ function updateCam(dt = 16.7){
   cam.x += (cam.tx - cam.x) * a;
   cam.y += (cam.ty - cam.y) * a;
   cam.scale += (cam.ts - cam.scale) * a;
-  if (cam.active && Math.abs(cam.x-cam.tx)<0.6 && Math.abs(cam.y-cam.ty)<0.6 && Math.abs(cam.scale-cam.ts)<0.01){
+  if (cam.active && ship.phase !== "landing" &&
+      Math.abs(cam.x-cam.tx)<0.6 && Math.abs(cam.y-cam.ty)<0.6 && Math.abs(cam.scale-cam.ts)<0.01){
     cam.active = false;
     if (!cam.arriving) {
       cam.arriving = true;
@@ -4130,7 +4327,7 @@ function updateCam(dt = 16.7){
         if (typeof cam.onArrive === "function") cam.onArrive();
         cam.onArrive = null;
         warpTarget = CONFIG.STARS.CRUISE_SPEED;
-      }, CONFIG.CAMERA.RETURN_DELAY);
+      }, ship.site ? CONFIG.CAMERA.LAND_HOLD : CONFIG.CAMERA.RETURN_DELAY);   // a moment to watch the dust settle
     }
   }
 }
@@ -4160,6 +4357,7 @@ function ensureShip3D(){
 }
 function placeShipAt(x, y, deg, scale){
   ship.x = x; ship.y = y; ship.angle = deg;
+  if (typeof scale === "number") ship.scale = scale;
   if (window.updateShip3D){
     try {
       window.updateShip3D({
@@ -4183,9 +4381,56 @@ function cubic(p0,p1,p2,p3,t){ const it=1-t; return { x: it*it*it*p0.x + 3*it*it
 function cubicTangent(p0,p1,p2,p3,t){ const it=1-t; return { x: 3*it*it*(p1.x-p0.x) + 6*it*t*(p2.x-p1.x) + 3*t*t*(p3.x-p2.x),
                                                              y: 3*it*it*(p1.y-p0.y) + 6*it*t*(p2.y-p1.y) + 3*t*t*(p3.y-p2.y) }; }
 const easeInOutCubic = t => t<0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2;
+const smooth01 = t => { t = t < 0 ? 0 : t > 1 ? 1 : t; return t*t*(3 - 2*t); };
+function lerpDeg(a, b, k){ const d = ((b - a + 540) % 360) - 180; return a + d * k; }   // the short way round
 
-function flyShipTo(targetX, targetY, onArrive, theme){
+// ---- landing on planets ----
+// The ship flies to a planet, comes down on it with its gear out and stays
+// there until the next trip. js/ship3d.js does the gear, thrusters, shadow and
+// dust from the single "land" number this file feeds it.
+const SHIP_LEN = 90;                                          // ship length on screen at scale 1, in px
+const _shipArgs = { view: cam, land: 0, dust: undefined };    // reused every frame, no garbage
+
+function shipBusy(){ return ship.moving && !ship.quiet; }     // a flight back to the parking spot can be interrupted
+function shipCanLand(t){
+  // needs the WebGL planets (the 2D ones are drawn over the ship) and the 3D ship itself
+  return !!t && t.kind !== "galaxy" && gfxMode && !reduceMotion &&
+         !!(window.ship3DReady && window.ship3DReady());
+}
+// Where it sets down: a little toward the sun from the middle of the disc, so
+// it lands on the lit side and well clear of the label underneath.
+function landingSite(t){
+  const cx = toPx(t.px, width), cy = toPx(targetPy(t), height), r = targetRadius(t);
+  const sx = width * SKY_SUN.u - cx, sy = height * SKY_SUN.v - cy;
+  const d = Math.hypot(sx, sy) || 1;
+  return { x: cx + (sx / d) * r * 0.24, y: cy + (sy / d) * r * 0.24 };
+}
+// small enough to look like it is standing on the planet, big enough to still read as the ship
+function landedScale(t){
+  return Math.max(0.17, Math.min(0.34, (targetRadius(t) * 0.62) / SHIP_LEN));
+}
+// planets move when the window is resized, so a parked ship moves with its planet
+function reseatShip(){
+  if (!ship.site || ship.moving) return;
+  const s = landingSite(ship.site);
+  placeShipAt(s.x, s.y, ship.angle, landedScale(ship.site));
+}
+function zoomOnShip(onArrive){
+  cam.tx = ship.x - width/2; cam.ty = ship.y - height/2; cam.ts = CONFIG.CAMERA.ZOOM; cam.active = true;
+  cam.onArrive = () => { if (typeof onArrive === "function") onArrive(); };
+}
+
+// opts.target: the planet or galaxy being visited. opts.quiet: reposition only
+// (no sound, no warp tint, no zoom at the end).
+function flyShipTo(targetX, targetY, onArrive, theme, opts){
   ensureShip();
+  const tgt = (opts && opts.target) || null;
+  const quiet = !!(opts && opts.quiet);
+
+  // already standing on that planet: nothing to fly, just close in on it
+  if (tgt && ship.site === tgt && !ship.moving) { zoomOnShip(onArrive); return; }
+
+  const land = shipCanLand(tgt);
   const p0 = { x: ship.x, y: ship.y }, p3 = { x: targetX, y: targetY };
   const dx = p3.x - p0.x, dy = p3.y - p0.y, dist = Math.hypot(dx, dy);
   const arc = dist * CONFIG.SHIP.ARC_HEIGHT;
@@ -4196,38 +4441,109 @@ function flyShipTo(targetX, targetY, onArrive, theme){
 
   ship.path = { p0,p1,p2,p3 }; ship.t0 = performance.now(); ship.dur = CONFIG.SHIP.FLIGHT_MS;
   ship.moving = true; ship.onArrive = onArrive || null;
+  ship.phase = "cruise"; ship.quiet = quiet;
+  ship.next = land ? tgt : null;            // the planet it will set down on
+  ship.site = null;
+  ship.a0 = ship.angle;                     // heading and size it sets off with
+  ship.s0 = ship.scale;
+  ship.land0 = ship.land;                   // above 0 when it is taking off from a planet
+  ship.s1 = quiet ? 1
+          : land ? CONFIG.SHIP.APPROACH_SCALE
+          : (tgt && tgt.kind === "galaxy") ? 0.3      // dives into the galaxy
+          : CONFIG.SHIP.LAND_SCALE;
 
-  try { shootSfx.currentTime = 0; shootSfx.play(); } catch {}
-  if (!reduceMotion) warpTarget = Math.max(warpTarget, 0.08);
+  if (!quiet) {
+    // play() returns a promise that rejects when the browser refuses (tab in the background, no gesture yet)
+    try { shootSfx.currentTime = 0; const pr = shootSfx.play(); if (pr && pr.catch) pr.catch(() => {}); } catch {}
+    if (!reduceMotion) warpTarget = Math.max(warpTarget, 0.08);
 
-  const ttheme = theme || pickWarpTheme(true);
-  warpOverlay.classList.remove("theme-cyan","theme-violet","theme-magma","theme-emerald","pulse");
-  warpOverlay.classList.add(ttheme);
-  setStarTintFromTheme(ttheme);
-  if (CONFIG.WARP.USE_PULSE) warpOverlay.classList.add("pulse");
+    const ttheme = theme || pickWarpTheme(true);
+    warpOverlay.classList.remove("theme-cyan","theme-violet","theme-magma","theme-emerald","pulse");
+    warpOverlay.classList.add(ttheme);
+    setStarTintFromTheme(ttheme);
+    if (CONFIG.WARP.USE_PULSE) warpOverlay.classList.add("pulse");
+  }
 
   window.updateShip3D?.({ engineOn: true });
 }
-function updateShip(){
-  if (!ship.moving || !ship.path) return;
-  const t = Math.min(1, (performance.now() - ship.t0) / ship.dur);
+
+function shipCruise(now){
+  const t = Math.min(1, (now - ship.t0) / ship.dur);
   const et = easeInOutCubic(t);
 
   const p = cubic(ship.path.p0, ship.path.p1, ship.path.p2, ship.path.p3, et);
   const tg = cubicTangent(ship.path.p0, ship.path.p1, ship.path.p2, ship.path.p3, et);
-  const angle = Math.atan2(tg.y, tg.x) * 180 / Math.PI;
+  let angle = Math.atan2(tg.y, tg.x) * 180 / Math.PI;
 
-  const scale = 1 - (1 - CONFIG.SHIP.LAND_SCALE) * et;
+  // leaving a planet: lift off and swing round onto the flight path instead of snapping to it
+  if (ship.land0 > 0) {
+    const k = smooth01(t / 0.32);
+    ship.land = ship.land0 * (1 - k);
+    angle = lerpDeg(ship.a0, angle, k);
+  }
+
+  // climb toward the camera mid-flight, then sink again for the approach
+  const lift = Math.max(0, 0.98 - (ship.s0 + ship.s1) / 2);
+  const scale = ship.s0 + (ship.s1 - ship.s0) * et + Math.sin(Math.PI * et) * lift;
   placeShipAt(p.x, p.y, angle, scale);
 
-  if (t >= 1){
-    ship.moving = false;
-    window.updateShip3D?.({ engineOn: false, scale: CONFIG.SHIP.LAND_SCALE });
-    if (!reduceMotion) warpTarget = 0.22;
-    cam.tx = ship.x - width/2; cam.ty = ship.y - height/2; cam.ts = CONFIG.CAMERA.ZOOM; cam.active = true;
-    const arrive = ship.onArrive; ship.onArrive = null;
-    cam.onArrive = () => { if (typeof arrive === "function") arrive(); };
+  if (t < 1) return;
+  ship.land0 = 0; ship.land = 0;
+  if (ship.next) { shipBeginDescent(now); return; }
+
+  ship.moving = false; ship.phase = "idle"; ship.path = null;
+  window.updateShip3D?.({ engineOn: false });
+  if (ship.quiet) return;                   // back at the parking spot: no zoom, nothing to open
+  if (!reduceMotion) warpTarget = 0.22;
+  const arrive = ship.onArrive; ship.onArrive = null;
+  zoomOnShip(arrive);
+}
+
+function shipBeginDescent(now){
+  const t = ship.next;
+  ship.phase = "landing"; ship.t0 = now; ship.dur = CONFIG.SHIP.LAND_MS;
+  ship.a0 = ship.angle; ship.s0 = ship.scale; ship.s1 = landedScale(t);
+  ship.spin = (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 30);   // settles with a part turn
+  _shipArgs.dust = (t.planet && (t.planet.glow || t.planet.base)) || "#cfd8ea";
+  window.updateShip3D?.({ engineOn: false });
+  if (!reduceMotion) warpTarget = 0.22;
+  // the camera closes in while the ship comes down
+  const arrive = ship.onArrive; ship.onArrive = null;
+  zoomOnShip(arrive);
+}
+
+function shipDescend(now){
+  const t = Math.min(1, (now - ship.t0) / ship.dur);
+  const e = 1 - Math.pow(1 - t, 3);         // quick at first, feathering in at the end
+  ship.land = t;
+  placeShipAt(ship.x, ship.y, ship.a0 + ship.spin * e, ship.s0 + (ship.s1 - ship.s0) * e);
+  if (t < 1) return;
+  ship.land = 1; ship.moving = false; ship.phase = "idle"; ship.path = null;
+  ship.site = ship.next; ship.next = null;
+}
+
+// A new room has different planets, so the ship lifts off and heads back to
+// its parking spot at the bottom of the screen.
+function shipGoHome(){
+  const hx = width / 2, hy = height * 0.86;
+  if (!ship.site && !ship.moving && ship.scale > 0.95 && Math.hypot(ship.x - hx, ship.y - hy) < 6) return;
+  if (reduceMotion || !(window.ship3DReady && window.ship3DReady())) {
+    ship.moving = false; ship.phase = "idle"; ship.path = null;
+    ship.site = null; ship.next = null; ship.land = 0;
+    placeShipAt(hx, hy, -90, 1);
+    return;
   }
+  flyShipTo(hx, hy, null, null, { quiet: true });
+}
+
+function updateShip(){
+  const now = performance.now();
+  if (ship.moving && ship.phase === "landing") shipDescend(now);
+  else if (ship.moving && ship.path) shipCruise(now);
+
+  // every frame: keep the 3D ship under the same camera as the planets
+  _shipArgs.land = ship.land;
+  if (window.updateShip3D) window.updateShip3D(_shipArgs);
 }
 
 // ========================== LANDING OVERLAY ==========================
@@ -4239,8 +4555,10 @@ function ensureLanding(){
   landing.innerHTML = `
     <div class="landing__bg"></div>
     <div class="landing__panel">
-      <button class="landing__close btn-lcars" aria-label="Close">Back to orbit</button>
-      <h2 id="landing-title" class="holographic"></h2>
+      <header class="landing__head">
+        <button class="landing__close btn-lcars" aria-label="Close">Back<span class="landing__close-more"> to orbit</span></button>
+        <h2 id="landing-title" class="holographic"></h2>
+      </header>
       <div id="landing-body"></div>
     </div>`;
   document.body.appendChild(landing);
@@ -4295,6 +4613,7 @@ function openLanding(title, html, kind){
   landing.querySelector("#landing-title").textContent = title;
   landing.querySelector("#landing-body").innerHTML = html;
   landing.hidden = false;
+  panel.scrollTop = 0;                      // every panel opens at its top
   if (landing.querySelector("#contact-form")) bindContactForm();
   if (landing.querySelector(".skills")) refreshSkillBars();
   bindCaseGalleries(landing);
@@ -4309,6 +4628,11 @@ function openLanding(title, html, kind){
   landing.querySelectorAll("[data-open-arcade]").forEach(btn => {
     btn.addEventListener("click", () => openArcadePanel());
   });
+  landing.querySelectorAll("[data-back-projects]").forEach(btn => {
+    btn.addEventListener("click", () => openProjects());
+  });
+  // last, so the project cards (drawn here) are handled by the browser's own listener only
+  bindProjectsBrowser(landing);
 }
 
 function maybeShowCompass(){
@@ -4361,7 +4685,7 @@ document.addEventListener("mousemove", (e) => {
 
 // Shared "fly to planet and open it" behaviour (canvas click, keyboard, quick nav)
 function engageTarget(t){
-  if (cam.active || cam.arriving || ship.moving) return;
+  if (cam.active || cam.arriving || shipBusy()) return;
   if (typeof setNavOpen === "function") setNavOpen(false);
   if (landing && !landing.hidden) closeLanding();
   const tx = toPx(t.px, width), ty = toPx(targetPy(t), height);
@@ -4369,11 +4693,12 @@ function engageTarget(t){
   ring.className = "flash"; ring.style.left = tx + "px"; ring.style.top = ty + "px";
   stage.appendChild(ring); ring.addEventListener("animationend", () => ring.remove(), { once: true });
   const theme = t.warp || pickWarpTheme(true);
-  flyShipTo(tx, ty, () => { setLandingBackgroundByPlanet(t); t.action(); }, theme);
+  const site = shipCanLand(t) ? landingSite(t) : { x: tx, y: ty };
+  flyShipTo(site.x, site.y, () => { setLandingBackgroundByPlanet(t); t.action(); }, theme, { target: t });
 }
 
 ui.addEventListener("click", (e) => {
-  if (cam.active || cam.arriving || ship.moving) return;
+  if (cam.active || cam.arriving || shipBusy()) return;
   const p = canvasPointFromClient(e.clientX, e.clientY);
   const w = screenToWorld(p.x, p.y);
   for (const t of visibleTargets()) {
@@ -4385,7 +4710,7 @@ ui.addEventListener("click", (e) => {
 }, { passive: true });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || cam.active || cam.arriving || ship.moving) return;
+  if (e.key !== "Enter" || cam.active || cam.arriving || shipBusy()) return;
   if (landing && !landing.hidden) return; // don't hijack keys while a panel is open
   if (lastHoveredIndex < 0) return;
   engageTarget(TARGETS[lastHoveredIndex]);
@@ -4465,7 +4790,10 @@ function maybeAutopilot(){
   const ang = Math.random()*Math.PI*2, offset = t.r * (1.3 + Math.random()*0.6);
   const px = tx + Math.cos(ang)*offset, py = ty + Math.sin(ang)*offset;
   autopilotLock = true;
-  flyShipTo(px, py, () => { setLandingBackgroundByPlanet(t); if (typeof t.action === "function") t.action(); }, t.warp || pickWarpTheme(true));
+  const lands = shipCanLand(t);
+  const site = lands ? landingSite(t) : { x: px, y: py };
+  flyShipTo(site.x, site.y, () => { setLandingBackgroundByPlanet(t); if (typeof t.action === "function") t.action(); },
+            t.warp || pickWarpTheme(true), { target: lands ? t : null });
 }
 
 // ========================== LOOP ==========================
@@ -4532,7 +4860,7 @@ function loop(){
   if (_pendingMouse){
     mouseX = _pendingMouse.x; mouseY = _pendingMouse.y;
     _pendingMouse = null;
-    if (!ship.moving) aimShipTowards(mouseX, mouseY);
+    if (!ship.moving && !ship.site) aimShipTowards(mouseX, mouseY);
   }
 
   // PERF: skip painting entirely while a landing panel covers the canvases
@@ -4576,6 +4904,7 @@ loop();
 if (document.fonts?.ready) {
   document.fonts.ready.then(() => {
     ROOMS.forEach(room => room.targets.forEach(t => { t._labelSprite = null; }));
+    STATION._lw = null;   // the station's name plate is sized from the text width too
   });
 }
 
@@ -4585,6 +4914,8 @@ window.__portfolioState = () => ({
   camActive: cam.active,
   camArriving: cam.arriving,
   cam: { x: cam.x, y: cam.y, scale: cam.scale, tx: cam.tx, ty: cam.ty, ts: cam.ts },
+  ship: { x: ship.x, y: ship.y, scale: ship.scale, phase: ship.phase, land: ship.land,
+          site: ship.site ? ship.site.name : null, next: ship.next ? ship.next.name : null },
   room: currentRoom
 });
 

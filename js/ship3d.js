@@ -1,7 +1,9 @@
 // js/ship3d.js
-// Globals: window.initShip3D, window.updateShip3D, window.destroyShip3D
-// The player's ship: a twin-engine interceptor built entirely from code
-// (no model files). Gold + cyan on starlight-grey, matching the site palette.
+// Globals: window.initShip3D, window.updateShip3D, window.ship3DReady,
+//          window.updateStation3D, window.destroyShip3D
+// The player's ship: a small survey ship built entirely from code (no model
+// files). Rounded hull, two engine pods, solar wings and fold-out landing
+// legs, in gold + cyan on starlight-grey to match the site palette.
 //
 // Coordinates: main.js talks in SCREEN pixels (origin top-left, +y down,
 // heading in degrees clockwise). The scene itself is a normal right-handed
@@ -73,6 +75,24 @@
     blob(150, 102, 32, [[0, "rgba(176,120,255,0.7)"], [1, "rgba(110,70,220,0)"]]);
     blob(64, 64, 60,   [[0, "rgba(40,54,104,0.6)"], [1, "rgba(10,16,36,0)"]]);   // faint glow from below
     return c;
+  }
+
+  // the ship's shadow on a planet: an even dark patch with a soft edge
+  function shadowTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d");
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0,    "rgba(255,255,255,0.92)");
+    grd.addColorStop(0.5,  "rgba(255,255,255,0.8)");
+    grd.addColorStop(0.78, "rgba(255,255,255,0.28)");
+    grd.addColorStop(1,    "rgba(255,255,255,0)");
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   // small deterministic RNG so the station's lit windows are the same every visit
@@ -257,7 +277,9 @@
 
       // ---- scene / camera (pixel ortho, +y up) ------------------------------
       this.scene = new THREE.Scene();
-      this.camera = new THREE.OrthographicCamera();
+      this.camera = new THREE.OrthographicCamera();      // screen space (the station)
+      this.worldCam = new THREE.OrthographicCamera();    // follows main.js's view (the ship)
+      this._view = { x: 0, y: 0, s: 1 };
 
       // Use visualViewport (iOS address bar aware)
       this._sizeFromVV = () => {
@@ -345,7 +367,7 @@
       document.addEventListener("visibilitychange", this._onVis, { passive: true });
 
       // small warm-up compile to avoid first-flight hitch
-      try { this.renderer.compile(this.scene, this.camera); } catch {}
+      try { this.renderer.compile(this.scene, this.worldCam); } catch {}
       try { if (this.stationScene) this.renderer.compile(this.stationScene, this.camera); } catch {}
 
       this.enabled = true;
@@ -395,7 +417,11 @@
       const canopyMat = new THREE.MeshPhysicalMaterial({
         color: 0x07121f, metalness: 0.1, roughness: 0.05,
         clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 2.2,
-        emissive: 0x2f8fc4, emissiveIntensity: 0.28
+        emissive: 0x2f8fc4, emissiveIntensity: 0.34
+      });
+      const solarMat = new THREE.MeshStandardMaterial({
+        map: solarTexture(), metalness: 0.55, roughness: 0.3, envMapIntensity: 1.2,
+        emissive: 0x0b2c6a, emissiveIntensity: 0.35
       });
       const lightMat = (color) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
       const cyanLight = lightMat(0xa8ecff);
@@ -417,180 +443,203 @@
       this.hull.scale.setScalar(0.88);
       this.ship.add(this.hull);
 
-      const FLAT = 0.72;                    // fuselage is wider than it is tall
-      const alongX = (mesh) => { mesh.rotation.z = -Math.PI / 2; return mesh; };  // local +Y -> +X (nose)
+      const V2 = (x, y) => new THREE.Vector2(x, y);
+      const alongX = (mesh) => { mesh.rotation.z = -Math.PI / 2; return mesh; };    // local +Y -> +X (nose)
+      const faceUp = (mesh) => { mesh.rotation.x = Math.PI / 2; return mesh; };     // cylinder axis -> +Z (toward the camera)
+      // a hoop around something that runs nose to tail, squashed to match its section
+      const hoop = (r, tube, x, y, flat, mat) => {
+        const g = new THREE.Group();
+        const t = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 32), mat);
+        t.rotation.y = Math.PI / 2;
+        g.add(t);
+        g.scale.set(1, 1, flat);
+        g.position.set(x, y, 0);
+        return g;
+      };
+      const roundedRect = (x0, y0, x1, y1, r) => {
+        const s = new THREE.Shape();
+        s.moveTo(x0 + r, y0);
+        s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
+        s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - r, y1);
+        s.lineTo(x0 + r, y1); s.quadraticCurveTo(x0, y1, x0, y1 - r);
+        s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
+        return s;
+      };
 
-      // ---------- fuselage: lathed spline profile, nose at +X ----------------
+      // ---------- main hull: a rounded lifting body with a blunt nose at +X ---
+      const HULL_FLAT = 0.52;               // much wider than it is tall
       const prof = new THREE.SplineCurve([
-        new THREE.Vector2(4.6, -50),
-        new THREE.Vector2(7.0, -45),
-        new THREE.Vector2(9.2, -31),
-        new THREE.Vector2(10.0, -13),
-        new THREE.Vector2(9.7,   5),
-        new THREE.Vector2(8.2,  21),
-        new THREE.Vector2(5.9,  35),
-        new THREE.Vector2(3.6,  47),
-        new THREE.Vector2(1.7,  56),
-        new THREE.Vector2(0.9,  60)
-      ]).getPoints(34).map(p => new THREE.Vector2(Math.max(0.02, p.x), p.y));
-      prof.unshift(new THREE.Vector2(0.02, -50));
-      prof.push(new THREE.Vector2(0.02, 60.5));
-      const fuselage = alongX(new THREE.Mesh(new THREE.LatheGeometry(prof, 36), hullMat));
-      fuselage.scale.set(1, 1, FLAT);
+        V2(12.5, -46), V2(16.4, -41), V2(19.2, -28), V2(20.0, -10), V2(19.4, 8),
+        V2(17.2, 24), V2(13.4, 36), V2(8.6, 44.5), V2(4.2, 49), V2(1.2, 51)
+      ]).getPoints(40).map(p => V2(Math.max(0.02, p.x), p.y));
+      prof.unshift(V2(0.02, -46));
+      prof.push(V2(0.02, 51.4));
+      const body = alongX(new THREE.Mesh(new THREE.LatheGeometry(prof, 40), hullMat));
+      body.scale.set(1, 1, HULL_FLAT);
 
-      // gold nose cap + sensor spike
-      const nose = alongX(new THREE.Mesh(new THREE.ConeGeometry(1.5, 8.5, 14), accentMat));
-      nose.scale.set(1, 1, FLAT);
-      nose.position.set(62.4, 0, 0);
-      const spike = alongX(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 10, 6), darkMat));
-      spike.position.set(70, 0, 0);
+      // gold hull bands
+      const bandFore = hoop(17.75, 0.55, 22, 0, HULL_FLAT, accentMat);
+      const bandAft = hoop(17.7, 0.6, -37, 0, HULL_FLAT, accentMat);
 
-      // gold hull bands (flattened to hug the fuselage)
-      const bands = new THREE.Group();
-      bands.scale.set(1, 1, FLAT);
-      [[42.5, 4.55, 0.5], [-11, 10.1, 0.6]].forEach(([x, r, tube]) => {
-        const b = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 36), accentMat);
-        b.rotation.y = Math.PI / 2;
-        b.position.x = x;
-        bands.add(b);
+      // raised deck house down the spine
+      const deck = new THREE.Mesh(new THREE.ExtrudeGeometry(roundedRect(-34, -8.5, 17, 8.5, 6.5), {
+        depth: 2.0, bevelEnabled: true, bevelThickness: 0.9, bevelSize: 0.9, bevelSegments: 2, curveSegments: 10
+      }), panelMat);
+      deck.position.z = 8.1;
+
+      // reactor hatch: gold ring, glowing core, and a sensor bar that sweeps round
+      const hatchRing = new THREE.Mesh(new THREE.TorusGeometry(6.2, 0.85, 8, 36), accentMat);
+      hatchRing.position.set(-13, 0, 11.2);
+      const hatch = faceUp(new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.6, 0.7, 28), darkMat));
+      hatch.position.set(-13, 0, 11.1);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(2.7, 16, 10), cyanLight);
+      core.scale.z = 0.55;
+      core.position.set(-13, 0, 11.6);
+      this.coreGlow = new THREE.Mesh(this._glowPlaneGeo, glowMat(PALETTE.glow, 0.7));
+      this.coreGlow.scale.set(18, 18, 1);
+      this.coreGlow.position.set(-13, 0, 13.6);
+      this.coreGlow.renderOrder = 3;
+      this.radar = new THREE.Group();
+      this.radar.position.set(-13, 0, 12.4);
+      this.radar.add(new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.0, 0.5), accentMat));
+
+      // running lights ahead of the hatch, comms dish behind it
+      const deckLights = new THREE.Group();
+      [0, 6, 12].forEach(x => {
+        const l = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.8, 0.5), cyanLight);
+        l.position.set(x, 0, 11.25);
+        deckLights.add(l);
       });
+      const dish = faceUp(new THREE.Mesh(new THREE.CylinderGeometry(3.7, 2.5, 1.3, 20), hullMat));
+      dish.position.set(-27, 0, 11.6);
+      const dishPin = new THREE.Mesh(new THREE.SphereGeometry(1.0, 10, 8), accentMat);
+      dishPin.position.set(-27, 0, 12.6);
 
-      // glass canopy + frame
-      const canopy = new THREE.Mesh(new THREE.SphereGeometry(6, 30, 20), canopyMat);
-      canopy.scale.set(2.5, 0.8, 0.74);
-      canopy.position.set(20, 0, 4.5);
-      const frame = new THREE.Mesh(new THREE.TorusGeometry(6, 0.42, 8, 44), darkMat);
-      frame.scale.set(2.52, 0.83, 1);
-      frame.position.set(20, 0, 5.1);
-      const brace = new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.32, 6, 20, Math.PI), darkMat);
-      brace.rotation.set(Math.PI / 2, Math.PI / 2, 0);     // an arch over the glass
-      brace.scale.set(1.05, 0.98, 1);
-      brace.position.set(13, 0, 4.5);
+      // bridge: a wide wraparound window across the nose, not a fighter bubble
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(6, 32, 20), canopyMat);
+      canopy.scale.set(1.3, 2.05, 0.72);
+      canopy.position.set(31, 0, 5.6);
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(6, 0.46, 8, 48), darkMat);
+      frame.scale.set(1.22, 1.92, 1);
+      frame.position.set(31, 0, 7.0);
+      const mullion = (y) => {
+        const a = new THREE.Mesh(new THREE.TorusGeometry(7.35, 0.34, 6, 22, Math.PI), darkMat);
+        a.rotation.x = Math.PI / 2;           // an arch running fore and aft over the glass
+        a.scale.set(1, 0.555, 1);
+        a.position.set(31, y, 5.6);
+        return a;
+      };
 
-      // dorsal spine plate with three running lights
-      const spine = new THREE.Mesh(new THREE.CapsuleGeometry(3.3, 33, 6, 14), panelMat);
-      spine.rotation.z = Math.PI / 2;
-      spine.scale.set(1, 1, 0.5);
-      spine.position.set(-24, 0, 5.5);
-      const spineLights = new THREE.Group();
-      [-13, -22, -31].forEach(x => {
-        const l = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.8, 0.5), cyanLight);
-        l.position.set(x, 0, 7.25);
-        spineLights.add(l);
-      });
-
-      // central thruster
-      const tailNozzle = alongX(new THREE.Mesh(new THREE.CylinderGeometry(4.3, 3.3, 6, 20), darkMat));
-      tailNozzle.scale.set(1, 1, FLAT);
-      tailNozzle.position.set(-52.5, 0, 0);
+      // stern: engine block and the main drive
+      const sternBlock = new THREE.Mesh(new THREE.BoxGeometry(7, 22, 8.5), darkMat);
+      sternBlock.position.set(-47.5, 0, 0);
+      const mainNozzle = alongX(new THREE.Mesh(new THREE.CylinderGeometry(6.4, 4.9, 7, 24), darkMat));
+      mainNozzle.scale.set(1, 1, 0.85);
+      mainNozzle.position.set(-53, 0, 0);
+      const mainRing = hoop(6.3, 0.5, -50.5, 0, 0.85, accentMat);
 
       // ---------- one side (+Y), mirrored for the other ----------------------
       const side = new THREE.Group();
+      const POD_Y = 30, POD_FLAT = 0.9;
 
-      // swept wing
-      const wingShape = new THREE.Shape();
-      wingShape.moveTo(10, 7);
-      wingShape.lineTo(-24, 43);
-      wingShape.lineTo(-35, 43);
-      wingShape.lineTo(-31, 24);
-      wingShape.lineTo(-42, 9);
-      wingShape.closePath();
-      const wing = new THREE.Mesh(new THREE.ExtrudeGeometry(wingShape, {
-        depth: 2.0, bevelEnabled: true, bevelThickness: 0.6, bevelSize: 0.6, bevelSegments: 2
-      }), hullMat);
-      wing.position.z = -1.0;
-
-      // inset navy panel on the wing's upper skin
-      const insetShape = new THREE.Shape();
-      insetShape.moveTo(0, 13.5);
-      insetShape.lineTo(-23, 37.5);
-      insetShape.lineTo(-30.5, 37.5);
-      insetShape.lineTo(-27.5, 23);
-      insetShape.lineTo(-33, 14.5);
-      insetShape.closePath();
-      const inset = new THREE.Mesh(new THREE.ExtrudeGeometry(insetShape, { depth: 0.45, bevelEnabled: false }), panelMat);
-      inset.position.z = 1.45;
-
-      // gold leading edge
-      const le = new THREE.Mesh(new THREE.BoxGeometry(47, 1.5, 1.1), accentMat);
-      le.position.set(-8.0, 24.0, 1.3);
-      le.rotation.z = Math.atan2(36, -34);
-
-      // cyan light strip along the inner trailing edge
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.9, 0.5), cyanLight);
-      strip.position.set(-34.9, 15.4, 1.75);
-      strip.rotation.z = Math.atan2(15, 11);
-
-      // wing-tip pod
-      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(2.0, 15, 6, 14), panelMat);
-      pod.rotation.z = Math.PI / 2;
-      pod.position.set(-28.5, 43.6, 0.4);
-      const podCap = new THREE.Mesh(new THREE.SphereGeometry(2.08, 14, 10), accentMat);
-      podCap.scale.set(1.9, 1, 1);
-      podCap.position.set(-20.6, 43.6, 0.4);
-
-      // canard
-      const canardShape = new THREE.Shape();
-      canardShape.moveTo(40, 3.4);
-      canardShape.lineTo(27, 15);
-      canardShape.lineTo(22, 15);
-      canardShape.lineTo(25, 3.9);
-      canardShape.closePath();
-      const canard = new THREE.Mesh(new THREE.ExtrudeGeometry(canardShape, {
-        depth: 1.1, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.35, bevelSegments: 1
+      // pylon out to the engine pod
+      const pylonShape = new THREE.Shape();
+      pylonShape.moveTo(-13, 14);
+      pylonShape.lineTo(-19, 27);
+      pylonShape.lineTo(-38, 27);
+      pylonShape.lineTo(-41, 14);
+      pylonShape.closePath();
+      const pylon = new THREE.Mesh(new THREE.ExtrudeGeometry(pylonShape, {
+        depth: 2.6, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 1
       }), panelMat);
-      canard.position.z = -0.4;
-      const canardEdge = new THREE.Mesh(new THREE.BoxGeometry(16.5, 0.9, 0.7), accentMat);
-      canardEdge.position.set(33.0, 9.6, 0.75);
-      canardEdge.rotation.z = Math.atan2(11.6, -13);
+      pylon.position.z = -1.3;
+      const pylonStrip = new THREE.Mesh(new THREE.BoxGeometry(15, 1.2, 0.6), accentMat);
+      pylonStrip.position.set(-28.5, 21.7, 2.0);
 
-      // engine nacelle
-      const nacelle = alongX(new THREE.Mesh(new THREE.CylinderGeometry(4.7, 5.3, 30, 24), hullMat));
-      nacelle.scale.set(1, 1, 0.88);
-      nacelle.position.set(-33, 13.6, 0);
-      const intake = new THREE.Mesh(new THREE.SphereGeometry(4.55, 18, 12), darkMat);
-      intake.scale.set(0.55, 1, 0.88);
-      intake.position.set(-18, 13.6, 0);
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(4.75, 0.7, 8, 26), accentMat);
-      lip.rotation.y = Math.PI / 2;
-      lip.scale.set(1, 1, 0.88);
-      lip.position.set(-18.3, 13.6, 0);
-      const nozzle = alongX(new THREE.Mesh(new THREE.CylinderGeometry(5.6, 4.3, 7.5, 24), darkMat));
-      nozzle.scale.set(1, 1, 0.88);
-      nozzle.position.set(-51.6, 13.6, 0);
-      const nozzleRing = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.45, 6, 26), accentMat);
-      nozzleRing.rotation.y = Math.PI / 2;
-      nozzleRing.scale.set(1, 1, 0.88);
-      nozzleRing.position.set(-48, 13.6, 0);
-      const vents = new THREE.Group();
-      [-26, -31, -36].forEach(x => {
-        const v = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.6, 0.5), panelMat);
-        v.position.set(x, 13.6, 4.35);
-        vents.add(v);
+      // engine pod
+      const pod = alongX(new THREE.Mesh(new THREE.CylinderGeometry(6.3, 6.9, 28, 26), hullMat));
+      pod.scale.set(1, 1, POD_FLAT);
+      pod.position.set(-28, POD_Y, 0);
+      const podNose = new THREE.Mesh(new THREE.SphereGeometry(6.3, 20, 14), hullMat);
+      podNose.scale.set(1.3, 1, POD_FLAT);
+      podNose.position.set(-14, POD_Y, 0);
+      const podBand = hoop(6.5, 0.6, -15.5, POD_Y, POD_FLAT, accentMat);
+      const podNozzle = alongX(new THREE.Mesh(new THREE.CylinderGeometry(7.2, 5.5, 6.5, 26), darkMat));
+      podNozzle.scale.set(1, 1, POD_FLAT);
+      podNozzle.position.set(-45, POD_Y, 0);
+      const podGlowRing = hoop(5.3, 0.75, -48.4, POD_Y, POD_FLAT, cyanLight);
+      const podStrip = new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 0.5), cyanLight);
+      podStrip.position.set(-29, POD_Y, 6.2);
+      const podVents = new THREE.Group();
+      [-20.5, -37.5].forEach(x => {
+        const v = new THREE.Mesh(new THREE.BoxGeometry(3, 5.2, 0.5), panelMat);
+        v.position.set(x, POD_Y, 5.85);
+        podVents.add(v);
       });
-      const ventLight = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.4), cyanLight);
-      ventLight.position.set(-42, 13.6, 4.5);
 
-      // canted tail fin
-      const finShape = new THREE.Shape();
-      finShape.moveTo(-25, 0);
-      finShape.lineTo(-41, 14);
-      finShape.lineTo(-47.5, 14);
-      finShape.lineTo(-45.5, 0);
-      finShape.closePath();
-      const fin = new THREE.Mesh(new THREE.ExtrudeGeometry(finShape, {
-        depth: 1.2, bevelEnabled: true, bevelThickness: 0.35, bevelSize: 0.35, bevelSegments: 1
-      }), panelMat);
-      const finTip = new THREE.Mesh(new THREE.BoxGeometry(7.4, 1.3, 1.9), accentMat);
-      finTip.position.set(-44.2, 14.2, 0.6);
-      fin.add(finTip);
-      fin.rotation.x = THREE.MathUtils.degToRad(52);   // lean outward so it reads from above
-      fin.position.set(0, 14.5, 3.6);
+      // solar wing: tilts up out of the way when the ship comes in to land
+      const fin = new THREE.Group();
+      fin.name = "fin";
+      fin.position.set(10, 17.5, 2.2);
+      const finStrut = new THREE.Mesh(new THREE.BoxGeometry(5, 6, 1.6), darkMat);
+      finStrut.position.set(0, 2.5, 0);
+      const finPanel = new THREE.Mesh(new THREE.BoxGeometry(22, 14.5, 0.9), solarMat);
+      finPanel.position.set(0, 12, 0);
+      const finOuter = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.9, 1.3), accentMat);
+      finOuter.position.set(0, 19.5, 0);
+      const finInner = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.9, 1.3), accentMat);
+      finInner.position.set(0, 4.6, 0);
+      const finEndA = new THREE.Mesh(new THREE.BoxGeometry(0.9, 15.8, 1.3), accentMat);
+      finEndA.position.set(11.4, 12, 0);
+      const finEndB = new THREE.Mesh(new THREE.BoxGeometry(0.9, 15.8, 1.3), accentMat);
+      finEndB.position.set(-11.4, 12, 0);
+      fin.add(finStrut, finPanel, finOuter, finInner, finEndA, finEndB);
+      fin.rotation.z = -0.1;                  // swept back a touch
 
-      side.add(wing, inset, le, strip, pod, podCap, canard, canardEdge,
-               nacelle, intake, lip, nozzle, nozzleRing, vents, ventLight, fin);
+      // landing leg: built pointing along +X, then swung out to its angle.
+      // Hidden and drawn in until the ship starts its descent.
+      const mkLeg = (x, y, deg, len) => {
+        const leg = new THREE.Group();
+        leg.name = "leg";
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(len, 1.8, 1.8), darkMat);
+        strut.position.set(len / 2, 0, 0);
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(len * 0.55, 1.1, 1.1), hullMat);
+        brace.position.set(len * 0.36, 0, 1.3);
+        const pad = faceUp(new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.9, 1.2, 16), accentMat));
+        pad.position.set(len, 0, -0.6);
+        const padCap = faceUp(new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 1.5, 12), darkMat));
+        padCap.position.set(len, 0, -0.5);
+        leg.add(strut, brace, pad, padCap);
+        leg.position.set(x, y, -3.2);
+        leg.rotation.z = THREE.MathUtils.degToRad(deg);
+        leg.visible = false;
+        return leg;
+      };
+      const legFore = mkLeg(24, 11, 38, 17);
+      const legAft = mkLeg(-33, POD_Y, 128, 16);
+
+      // landing light under the nose
+      this._landLightMat = glowMat(0xffffff, 0);
+      const landLight = new THREE.Group();
+      landLight.add(new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), lightMat(0xffffff)));
+      const landHalo = new THREE.Mesh(this._glowPlaneGeo, this._landLightMat);
+      landHalo.scale.set(15, 15, 1);
+      landHalo.position.z = 1.6;
+      landHalo.renderOrder = 3;
+      landLight.add(landHalo);
+      landLight.position.set(41, 8.4, 3.7);
+
+      side.add(pylon, pylonStrip, pod, podNose, podBand, podNozzle, podGlowRing, podStrip, podVents,
+               fin, legFore, legAft, landLight);
       const sideL = side.clone(true);
       sideL.scale.y = -1;
+
+      this._fins = [];
+      this._legs = [];
+      [side, sideL].forEach(g => g.traverse(o => {
+        if (o.name === "fin") this._fins.push(o);
+        else if (o.name === "leg") this._legs.push(o);
+      }));
 
       // ---------- navigation lights (blink in loop) --------------------------
       // port (left, +Y in the scene) red · starboard green · white tail strobe
@@ -606,9 +655,9 @@
         g.userData.halo = halo;
         return g;
       };
-      this.navPort = mkNav(0xff5a4d, -34, 45.2, 1.9, 15);
-      this.navStar = mkNav(0x55ff9a, -34, -45.2, 1.9, 15);
-      this.navTail = mkNav(0xffffff, -47, 0, 6.2, 18);
+      this.navPort = mkNav(0xff5a4d, -27, 37.4, 1.6, 15);
+      this.navStar = mkNav(0x55ff9a, -27, -37.4, 1.6, 15);
+      this.navTail = mkNav(0xffffff, -44, 0, 7.4, 18);
 
       // ---------- engines: plumes + bloom ------------------------------------
       // NOTE: normal blending - additive doesn't composite reliably on a
@@ -629,8 +678,10 @@
       bloomMat.userData.baseOpacity = 0.85;
       this._flameMats.push(bloomMat);
 
+      // each plume scales from its own nozzle, so they can sit at different stations
+      this._plumes = [];
       this.flame = new THREE.Group();
-      const mkPlume = (y, k) => {
+      const mkPlume = (x, y, k) => {
         const g = new THREE.Group();
         const outer = new THREE.Mesh(new THREE.ConeGeometry(4.4 * k, 30 * k, 16, 1, true), outerMat);
         outer.rotation.z = Math.PI / 2;            // cone tip trails behind (-X)
@@ -643,16 +694,43 @@
         bloom.position.set(-3 * k, 0, 4.5);
         bloom.renderOrder = 3;
         g.add(outer, inner, bloom);
-        g.position.y = y;
+        g.position.set(x, y, 0);
+        this._plumes.push(g);
         return g;
       };
-      this.flame.add(mkPlume(13.6, 1), mkPlume(-13.6, 1), mkPlume(0, 0.62));
-      this.flame.position.set(-55.4, 0, 0);
+      this.flame.add(mkPlume(-48.6, POD_Y, 0.92), mkPlume(-48.6, -POD_Y, 0.92), mkPlume(-56.6, 0, 1.15));
 
       this.hull.add(
-        fuselage, nose, spike, bands, canopy, frame, brace, spine, spineLights, tailNozzle,
+        body, bandFore, bandAft, deck, hatchRing, hatch, core, this.coreGlow, this.radar,
+        deckLights, dish, dishPin, canopy, frame, mullion(4.2), mullion(-4.2),
+        sternBlock, mainNozzle, mainRing,
         side, sideL, this.navPort, this.navStar, this.navTail, this.flame
       );
+
+      // ---------- landing: thruster wash under the hull, shadow on the ground -
+      // Seen from above, downward thrust shows as light spilling out round the ship.
+      this._vtolMat = glowMat(0xc8f2ff, 0);
+      this.vtolGlow = new THREE.Mesh(this._glowPlaneGeo, this._vtolMat);
+      this.vtolGlow.scale.set(230, 180, 1);
+      this.vtolGlow.position.set(-2, 0, -16);
+      this.vtolGlow.renderOrder = 1;
+      this.ship.add(this.vtolGlow);
+
+      this.shadow = new THREE.Mesh(this._glowPlaneGeo, new THREE.MeshBasicMaterial({
+        map: shadowTexture(), color: 0x000000, transparent: true, opacity: 0,
+        depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+      }));
+      this.shadow.position.z = -60;
+      this.shadow.renderOrder = 0;
+      this.shadow.visible = false;
+      this.scene.add(this.shadow);
+
+      this._land = 0;                 // 0 flying .. 1 on the ground (set by main.js)
+      this._landPrev = 0;
+      this._vtol = 0;
+      this._dustTimer = 0;
+      this._dustColor = new THREE.Color(0xcfd8ea);
+
       this.scene.add(this.ship);
     }
 
@@ -936,26 +1014,51 @@
       this.camera.near = -1000; this.camera.far = 1000;
       this.camera.position.set(0, 0, 10);
       this.camera.updateProjectionMatrix();
+      this._applyView();
     }
 
-    // x, y can be normalized (0..1) or screen pixels. angleDeg optional. scale optional.
+    // The ship lives in the same world space as the planets, so it is drawn
+    // through main.js's camera: when the view zooms onto a planet, the ship
+    // sitting on it zooms with it. (The station is handed screen pixels instead.)
+    setView(cx, cy, s) {
+      const v = this._view;
+      if (!v || typeof cx !== "number" || typeof cy !== "number" || !(s > 0)) return;
+      if (v.x === cx && v.y === cy && v.s === s) return;
+      v.x = cx; v.y = cy; v.s = s;
+      this._applyView();
+    }
+    _applyView() {
+      const c = this.worldCam, v = this._view;
+      if (!c || !v) return;
+      const W = this.w || window.innerWidth, H = this.h || window.innerHeight;
+      const hw = W / (2 * v.s), hh = H / (2 * v.s);
+      const mx = W / 2 + v.x, my = H / 2 - v.y;          // screen y-down -> scene y-up
+      c.left = mx - hw; c.right = mx + hw;
+      c.top = my + hh;  c.bottom = my - hh;
+      c.near = -1000;   c.far = 1000;
+      c.position.set(0, 0, 10);
+      c.updateProjectionMatrix();
+    }
+
+    // x, y can be normalized (0..1) or screen pixels. Every argument is optional.
     set(x, y, angleDeg, scale) {
       if (!this.enabled) return;
 
-      const norm = typeof x === "number" && typeof y === "number" &&
-                   x >= 0 && x <= 1 && y >= 0 && y <= 1;
-      const px = norm ? (x * (this.w || window.innerWidth)) : x;
-      const py = norm ? (y * (this.h || window.innerHeight)) : y;
+      if (typeof x === "number" && typeof y === "number" && isFinite(x) && isFinite(y)) {
+        const norm = x >= 0 && x <= 1 && y >= 0 && y <= 1;
+        const px = norm ? (x * (this.w || window.innerWidth)) : x;
+        const py = norm ? (y * (this.h || window.innerHeight)) : y;
 
-      if (this._prev.x != null) {
-        const moving = Math.hypot(px - this._prev.x, py - this._prev.y) > 0.6;
-        if (this._engineManual === undefined) this.engineOn = moving;
+        if (this._prev.x != null) {
+          const moving = Math.hypot(px - this._prev.x, py - this._prev.y) > 0.6;
+          if (this._engineManual === undefined) this.engineOn = moving;
+        }
+        this._prev.x = px; this._prev.y = py;
+
+        this.ship.position.set(px, (this.h || window.innerHeight) - py, 0);   // screen y-down -> scene y-up
       }
-      this._prev.x = px; this._prev.y = py;
 
-      this.ship.position.set(px, (this.h || window.innerHeight) - py, 0);   // screen y-down -> scene y-up
-
-      if (typeof angleDeg === "number") {
+      if (typeof angleDeg === "number" && isFinite(angleDeg)) {
         const rad = THREE.MathUtils.degToRad(angleDeg);
         if (this._lastHeading != null) {
           let d = rad - this._lastHeading;
@@ -967,53 +1070,96 @@
         this.ship.rotation.z = -rad;                 // clockwise on screen = negative in a y-up scene
       }
 
-      if (typeof scale === "number") this.ship.scale.setScalar(scale);
+      if (typeof scale === "number" && scale > 0) this.ship.scale.setScalar(scale);
     }
 
     setEngine(on) { this.engineOn = !!on; this._engineManual = true; }
 
-    _spawnPuff() {
-      // reuse from pool when possible
+    // v: 0 = flying, 1 = sitting on a planet. main.js runs the timing; everything
+    // that follows from it (gear, wings, thruster wash, shadow, dust) happens here.
+    setLanding(v, dustColor) {
+      this._land = Math.min(1, Math.max(0, v));
+      if (dustColor && dustColor !== this._dustKey) {
+        this._dustKey = dustColor;
+        try { this._dustColor.set(dustColor); } catch (e) {}
+      }
+    }
+
+    // a glow sprite from the pool (recycles the oldest one when the pool is dry)
+    _takePuff() {
       let s = this._trailPool.pop();
       if (!s) {
-        // recycle the oldest if we're beyond cap
         const oldest = this.trails.shift();
         if (oldest) {
           this.trailGroup.remove(oldest.s);
-          s = oldest.s; // reuse sprite & material
+          s = oldest.s;
         } else {
           s = new THREE.Mesh(this._glowPlaneGeo, this._baseTrailMat.clone());
-          s.renderOrder = 2;
         }
       }
-
       if (this.trails.length >= this._trailCap && this.trails[0]) {
         const oldest = this.trails.shift();
         this.trailGroup.remove(oldest.s);
         this._trailPool.push(oldest.s);
       }
+      return s;
+    }
 
-      // alternate between the two nacelles so the wake reads as twin contrails
+    _spawnPuff() {
+      const s = this._takePuff();
+
+      // alternate between the two engine pods so the wake reads as twin contrails
       const rot = this.ship.rotation.z;
       const dx = Math.cos(rot), dy = Math.sin(rot);
       const sc = this.ship.scale.x * this.hull.scale.x;
-      const back = 60 * sc, lateral = 13.6 * sc * this._puffSide;
+      const back = 54 * sc, lateral = 30 * sc * this._puffSide;
       this._puffSide = -this._puffSide;
       s.position.set(
         this.ship.position.x - dx * back - dy * lateral,
         this.ship.position.y - dy * back + dx * lateral,
         0
       );
-      const base = (8 + Math.random() * 6) * Math.max(0.6, this.ship.scale.x);
+      const base = (8 + Math.random() * 6) * Math.max(0.3, this.ship.scale.x);
       s.scale.set(base, base, 1);
+      s.material.color.setHex(0x8ad8ff);
       s.material.opacity = 0.5;
+      s.renderOrder = 2;
       this.trailGroup.add(s);
       this.trails.push({
         s, life: 0,
         max: 0.45 + Math.random() * 0.45,
-        vx: -dx * (80 + Math.random() * 60),
-        vy: -dy * (80 + Math.random() * 60)
+        vx: -dx * (80 + Math.random() * 60) * Math.max(0.35, this.ship.scale.x),
+        vy: -dy * (80 + Math.random() * 60) * Math.max(0.35, this.ship.scale.x),
+        o: 0.42, grow: 1.6
       });
+    }
+
+    // dust blown outward along the ground, in the colour of whatever we are landing on
+    _dust(n, speed, opacity) {
+      const sc = this.ship.scale.x * this.hull.scale.x;
+      for (let i = 0; i < n; i++) {
+        const s = this._takePuff();
+        const a = Math.random() * Math.PI * 2;
+        const r0 = (24 + Math.random() * 18) * sc;
+        s.position.set(
+          this.ship.position.x + Math.cos(a) * r0,
+          this.ship.position.y + Math.sin(a) * r0 * 0.9,
+          -30                                     // under the ship, over its shadow
+        );
+        const base = (20 + Math.random() * 18) * sc;
+        s.scale.set(base, base, 1);
+        s.material.color.copy(this._dustColor);
+        s.material.opacity = opacity;
+        s.renderOrder = 1;
+        this.trailGroup.add(s);
+        const v = speed * sc * (0.55 + Math.random() * 0.9);
+        this.trails.push({
+          s, life: 0,
+          max: 0.5 + Math.random() * 0.55,
+          vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.9,
+          o: opacity, grow: 2.4
+        });
+      }
     }
 
     _updateTrail(dt) {
@@ -1030,9 +1176,9 @@
         }
         p.s.position.x += p.vx * dt;
         p.s.position.y += p.vy * dt;
-        const sc = p.s.scale.x * (1 + dt * 1.6);
+        const sc = p.s.scale.x * (1 + dt * p.grow);
         p.s.scale.set(sc, sc, 1);
-        p.s.material.opacity = 0.42 * (1 - t) * (1 - t);
+        p.s.material.opacity = p.o * (1 - t) * (1 - t);
       }
     }
 
@@ -1047,13 +1193,52 @@
       this._lastTs = now; this._time += dt;
       const f = dt * 60;                              // frame-rate independent easing
       const T = this._time;
+      const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-      // idle wobble + roll into turns, around the ship's own axes
+      // ---- landing: gear out, wings up, thrusters on, shadow closing in -----
+      const L = this._land, wasL = this._landPrev;
+      const gear = smooth(0.05, 0.5, L);
+      const fold = smooth(0.0, 0.45, L);
+      const hovering = L > 0.02 && L < 0.999;         // main.js only leaves it mid-way while it is moving
+      this._vtol += ((hovering ? 1 : 0) - this._vtol) * Math.min(1, 0.22 * f);
+      for (const leg of this._legs) { leg.visible = gear > 0.02; leg.scale.x = 0.25 + 0.75 * gear; }
+      for (const fin of this._fins) fin.rotation.x = fold * 1.22;
+      this._vtolMat.opacity = Math.min(1, this._vtol * (0.82 + 0.14 * Math.sin(T * 37)));
+      this._landLightMat.opacity = 0.9 * smooth(0.05, 0.3, L);
+
+      if (L > 0.01) {
+        const alt = Math.pow(1 - L, 1.5);             // height above the ground, 1 = start of the descent
+        const sc = this.ship.scale.x * this.hull.scale.x;
+        const ax = this.ship.position.x - this.w * 0.85;
+        const ay = this.ship.position.y - this.h * 0.85;   // the shadow falls away from the sun
+        const al = Math.hypot(ax, ay) || 1;
+        const off = alt * 80 * sc;
+        const grow = 1 + alt * 0.3;
+        this.shadow.visible = true;
+        this.shadow.position.set(this.ship.position.x + (ax / al) * off, this.ship.position.y + (ay / al) * off, -60);
+        this.shadow.rotation.z = this.ship.rotation.z;
+        this.shadow.scale.set(196 * sc * grow, 150 * sc * grow, 1);
+        this.shadow.material.opacity = 0.66 * smooth(0, 0.3, L) * (1 - 0.4 * alt);
+      } else {
+        this.shadow.visible = false;
+      }
+
+      if (L > wasL && L > 0.5 && L < 1) {             // thrusters start kicking up the ground
+        this._dustTimer += dt;
+        if (this._dustTimer > 0.05) { this._dustTimer = 0; this._dust(2, 48, 0.3); }
+      }
+      if (wasL < 1 && L >= 1) this._dust(18, 80, 0.5);     // touchdown
+      if (wasL >= 1 && L < 1) this._dust(10, 62, 0.4);     // lift-off
+      this._landPrev = L;
+
+      // idle wobble + a gentle roll into turns, around the ship's own axes
+      // (none of it once the gear is down)
+      const loose = 1 - gear;
       this._turnVel *= Math.pow(0.92, f);
-      const bankTarget = THREE.MathUtils.clamp(this._turnVel * 3.4, -0.62, 0.62);
+      const bankTarget = THREE.MathUtils.clamp(this._turnVel * 2.2, -0.34, 0.34) * loose;
       this._bank += (bankTarget - this._bank) * Math.min(1, 0.15 * f);
-      this.hull.rotation.x = this._bank + Math.sin(T * 1.3) * 0.035;
-      this.hull.rotation.y = Math.cos(T * 1.1) * 0.03;
+      this.hull.rotation.x = this._bank + Math.sin(T * 1.3) * 0.035 * loose;
+      this.hull.rotation.y = Math.cos(T * 1.1) * 0.03 * loose;
 
       // the key light IS the sun: aim it from the ship toward the sun's spot on screen
       if (this.keyLight) {
@@ -1063,15 +1248,20 @@
         this.keyLight.position.set((sx / sl) * 300, (sy / sl) * 300, 260);
       }
 
-      // engines: eased throttle, flicker, plume stretch
-      this._thrust += ((this.engineOn ? 1 : 0.32) - this._thrust) * Math.min(1, 0.12 * f);
+      // engines: eased throttle, flicker, plume stretch. The main drive idles
+      // down to nothing for the descent and stays off on the ground.
+      const idle = 0.32 * (1 - smooth(0, 0.3, L));
+      this._thrust += ((this.engineOn ? 1 : idle) - this._thrust) * Math.min(1, 0.12 * f);
       const th = this._thrust;
       const flick = 1 + Math.sin(T * 41) * 0.06 + Math.sin(T * 13.7) * 0.05;
-      if (this.flame) {
-        this.flame.scale.set((0.42 + 0.72 * th) * flick, 0.74 + 0.26 * th, 0.74 + 0.26 * th);
-        const k = Math.min(1, (0.38 + 0.62 * th) * flick);
-        for (const m of this._flameMats) m.opacity = m.userData.baseOpacity * k;
-      }
+      const px = (0.42 + 0.72 * th) * flick, pw = 0.74 + 0.26 * th;
+      for (const p of this._plumes) p.scale.set(px, pw, pw);
+      const k = Math.min(1, (0.38 + 0.62 * th) * flick) * smooth(0, 0.2, th);
+      for (const m of this._flameMats) m.opacity = m.userData.baseOpacity * k;
+
+      // reactor core and its sweeping sensor bar
+      this.radar.rotation.z += dt * 1.8;
+      this.coreGlow.material.opacity = 0.55 + 0.25 * Math.sin(T * 2.1);
 
       // navigation lights
       const beat = 0.6 + 0.4 * Math.sin(T * 2.6);
@@ -1088,7 +1278,7 @@
       }
       this._updateTrail(dt);
 
-      // station first, then wipe depth so the ship always flies over it
+      // station first (screen space), then wipe depth so the ship always flies over it
       const stationOn = !!(this._st && this.station && this.station.visible);
       if (stationOn) this._updateStation(dt, T);
       this.renderer.clear();
@@ -1096,7 +1286,7 @@
         this.renderer.render(this.stationScene, this.camera);
         this.renderer.clearDepth();
       }
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.worldCam);
     }
 
     destroy() {
@@ -1163,12 +1353,22 @@
     catch (e) { console.warn("[Ship3D] init failed:", e); instance = null; }
   };
 
-  // args: { x, y, angleDeg, engineOn, scale } - x/y may be normalized (0..1)
+  // args: { x, y, angleDeg, scale, engineOn, view, land, dust } - all optional.
+  //   x/y    position, normalized (0..1) or pixels
+  //   view   main.js's camera { x, y, scale }
+  //   land   0 flying .. 1 sitting on a planet
+  //   dust   colour of the ground it is landing on
   window.updateShip3D = function (args) {
     if (!instance || !instance.enabled || !args) return;
     instance.set(args.x, args.y, args.angleDeg, args.scale);
     if (typeof args.engineOn === "boolean") instance.setEngine(args.engineOn);
+    if (args.view) instance.setView(args.view.x, args.view.y, args.view.scale);
+    if (typeof args.land === "number") instance.setLanding(args.land, args.dust);
   };
+
+  // true once the 3D ship is actually on screen (main.js skips the landing
+  // sequence when it is not, so nobody waits on an animation they cannot see)
+  window.ship3DReady = function () { return !!(instance && instance.enabled); };
 
   // args: { x, y, scale, visible } in screen px with the camera already applied.
   // Returns true when the 3D station is active (main.js then skips its 2D one).

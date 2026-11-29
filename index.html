@@ -120,10 +120,10 @@
 
   <!-- Stage -->
   <div id="stage" class="stage" hidden>
-    <!-- 3D ship renders BEHIND planets -->
-    <canvas id="ship3d" class="ship3d-canvas" aria-hidden="true" width="1920" height="1080"></canvas>
-    <!-- WebGL worlds: lit planets, galaxies and the sun (js/gfx.js). Above the ship, below the labels -->
+    <!-- WebGL worlds: lit planets, galaxies and the sun (js/gfx.js) -->
     <canvas id="gfx-canvas" class="gfx-canvas" aria-hidden="true" width="2" height="2"></canvas>
+    <!-- 3D ship and station: above the planets (the ship lands on them), below the labels -->
+    <canvas id="ship3d" class="ship3d-canvas" aria-hidden="true" width="1920" height="1080"></canvas>
     <!-- Labels / station / 2D fallback canvas sits on top -->
     <canvas id="fps-canvas" aria-label="Interactive stage" width="1920" height="1080"></canvas>
 
